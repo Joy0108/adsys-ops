@@ -27,9 +27,11 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { logWithdrawalAction } from "@/app/(app)/inventory/actions";
 
+// Matches the shape of listInventoryOptions().
 export type WithdrawalItem = {
   id: string;
   name: string;
+  sku?: string | null;
   location: string | null;
   onHand: number;
   unit: string | null;
@@ -38,16 +40,18 @@ export type WithdrawalItem = {
 export function WithdrawalDialog({
   items,
   open: controlledOpen,
+  defaultOpen = false,
   onOpenChange,
   trigger,
 }: {
   items: WithdrawalItem[];
   open?: boolean;
+  defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   trigger?: React.ReactNode;
 }) {
   const router = useRouter();
-  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : uncontrolledOpen;
   const setOpen = (v: boolean) => {
@@ -116,8 +120,8 @@ export function WithdrawalDialog({
         <DialogTrigger asChild>{trigger}</DialogTrigger>
       ) : (
         <DialogTrigger asChild>
-          <Button>
-            <PackageMinus className="h-4 w-4" />
+          <Button variant="outline" size="sm">
+            <PackageMinus className="mr-1.5 h-4 w-4" />
             Log Withdrawal
           </Button>
         </DialogTrigger>

@@ -4,7 +4,14 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
-import { Search, Package, ShieldCheck, MapPin, Clock } from "lucide-react";
+import {
+  Search,
+  Package,
+  ShieldCheck,
+  MapPin,
+  Clock,
+  Pencil,
+} from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Table,
@@ -22,9 +29,9 @@ import { ExpiryBadge, AlertTypeBadge } from "@/components/shared/badges";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/utils";
 import {
-  WithdrawalDialog,
-  type WithdrawalItem,
-} from "@/components/inventory/withdrawal-dialog";
+  ItemDialog,
+  type ItemDialogItem,
+} from "@/components/inventory/item-dialog";
 import { resolveAlertAction } from "@/app/(app)/inventory/actions";
 
 type ExpiryTier = "red" | "amber" | "green" | "none";
@@ -59,8 +66,6 @@ export type AlertRow = {
   location: string | null;
 };
 
-export type UserOption = { id: string; name: string; role: string };
-
 const SEVERITY_DOT: Record<string, string> = {
   high: "bg-destructive",
   medium: "bg-warning",
@@ -76,39 +81,37 @@ function itemRank(i: InventoryItemRow): number {
   return r;
 }
 
+function toDialogItem(i: InventoryItemRow): ItemDialogItem {
+  return {
+    id: i.id,
+    name: i.name,
+    sku: i.sku,
+    category: i.category,
+    location: i.location,
+    unit: i.unit,
+    packSize: i.packSize,
+    onHand: i.onHand,
+    reorderLevel: i.reorderLevel,
+    expiryDate: i.expiryDate,
+  };
+}
+
 export function InventoryTabs({
   items,
   alerts,
   categories,
-  users,
   defaultTab = "items",
   defaultCategory = null,
-  autoOpenWithdrawal = false,
 }: {
   items: InventoryItemRow[];
   alerts: AlertRow[];
   categories: string[];
-  users: UserOption[];
   defaultTab?: "items" | "alerts";
   defaultCategory?: string | null;
-  autoOpenWithdrawal?: boolean;
 }) {
   const [tab, setTab] = React.useState<string>(defaultTab);
   const [query, setQuery] = React.useState("");
   const [category, setCategory] = React.useState<string | null>(defaultCategory);
-  const [withdrawalOpen, setWithdrawalOpen] = React.useState(autoOpenWithdrawal);
-
-  const withdrawalItems: WithdrawalItem[] = React.useMemo(
-    () =>
-      items.map((i) => ({
-        id: i.id,
-        name: i.name,
-        location: i.location,
-        onHand: i.onHand,
-        unit: i.unit,
-      })),
-    [items],
-  );
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -127,31 +130,17 @@ export function InventoryTabs({
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="w-full">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabsList>
-          <TabsTrigger value="items">Items</TabsTrigger>
-          <TabsTrigger value="alerts">
-            Alerts
-            {alerts.length > 0 && (
-              <span className="ml-1.5 rounded-full bg-warning/20 px-1.5 text-[10px] font-semibold text-warning">
-                {alerts.length}
-              </span>
-            )}
-          </TabsTrigger>
-        </TabsList>
-
-        <WithdrawalDialog
-          items={withdrawalItems}
-          open={withdrawalOpen}
-          onOpenChange={setWithdrawalOpen}
-          trigger={
-            <Button>
-              <Package className="h-4 w-4" />
-              Log Withdrawal
-            </Button>
-          }
-        />
-      </div>
+      <TabsList>
+        <TabsTrigger value="items">Items</TabsTrigger>
+        <TabsTrigger value="alerts">
+          Alerts
+          {alerts.length > 0 && (
+            <span className="ml-1.5 rounded-full bg-warning/20 px-1.5 text-[10px] font-semibold text-warning">
+              {alerts.length}
+            </span>
+          )}
+        </TabsTrigger>
+      </TabsList>
 
       {/* ITEMS */}
       <TabsContent value="items">
@@ -202,6 +191,7 @@ export function InventoryTabs({
                   <TableHead>Expiry</TableHead>
                   <TableHead>Pack</TableHead>
                   <TableHead>Category</TableHead>
+                  <TableHead className="w-0 text-right">Edit</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -220,7 +210,9 @@ export function InventoryTabs({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <span className="font-semibold tabular-nums">{i.onHand}</span>
+                        <span className="font-semibold tabular-nums">
+                          {i.onHand}
+                        </span>
                         {i.isLow && (
                           <Badge variant="destructive" className="text-[10px]">
                             Low
@@ -245,6 +237,21 @@ export function InventoryTabs({
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <ItemDialog
+                        item={toDialogItem(i)}
+                        trigger={
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 px-2 text-muted-foreground hover:text-foreground"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span className="sr-only">Edit {i.name}</span>
+                          </Button>
+                        }
+                      />
                     </TableCell>
                   </TableRow>
                 ))}

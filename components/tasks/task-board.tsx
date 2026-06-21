@@ -32,6 +32,12 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  TooltipProvider,
+} from "@/components/ui/tooltip";
 import { PriorityBadge } from "@/components/shared/badges";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cn, initials } from "@/lib/utils";
@@ -75,34 +81,89 @@ const COLUMN_TONE: Record<string, string> = {
   done: "bg-success",
 };
 
-function ownerLabel(item: WorkItemView): string {
-  return item.ownerName || item.ownerText || "Unassigned";
+function fallbackOwner(item: WorkItemView): string {
+  return item.ownerText || "Unassigned";
 }
 
-function OwnerAvatar({ item }: { item: WorkItemView }) {
-  const label = ownerLabel(item);
-  const unassigned = label === "Unassigned";
-  return (
-    <span className="flex items-center gap-2">
-      <Avatar className="h-6 w-6">
-        <AvatarFallback
+function searchHaystack(item: WorkItemView): string {
+  const people = item.assignees.map((a) => a.name).join(" ");
+  return `${item.title} ${item.notes ?? ""} ${people} ${fallbackOwner(item)}`.toLowerCase();
+}
+
+/**
+ * Overlapping avatar stack of assignees with name tooltips. Falls back to the
+ * free-text owner / "Unassigned" when there are no linked users.
+ */
+function AssigneeStack({
+  item,
+  size = "md",
+}: {
+  item: WorkItemView;
+  size?: "sm" | "md";
+}) {
+  const dims = size === "sm" ? "h-5 w-5 text-[9px]" : "h-6 w-6 text-[10px]";
+
+  if (item.assignees.length === 0) {
+    const label = fallbackOwner(item);
+    const unassigned = label === "Unassigned";
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <Avatar className={dims}>
+          <AvatarFallback
+            className={cn(unassigned && "bg-muted/60 text-muted-foreground")}
+          >
+            {unassigned ? "?" : initials(label)}
+          </AvatarFallback>
+        </Avatar>
+        <span
           className={cn(
-            "text-[10px]",
-            unassigned && "bg-muted/60 text-muted-foreground",
+            "truncate text-xs",
+            unassigned ? "text-muted-foreground" : "text-foreground",
           )}
         >
-          {unassigned ? "?" : initials(label)}
-        </AvatarFallback>
-      </Avatar>
-      <span
-        className={cn(
-          "truncate text-xs",
-          unassigned ? "text-muted-foreground" : "text-foreground",
-        )}
-      >
-        {label}
+          {label}
+        </span>
       </span>
-    </span>
+    );
+  }
+
+  const shown = item.assignees.slice(0, 4);
+  const extra = item.assignees.length - shown.length;
+
+  return (
+    <TooltipProvider delayDuration={200}>
+      <span className="flex items-center -space-x-2">
+        {shown.map((a) => (
+          <Tooltip key={a.id}>
+            <TooltipTrigger asChild>
+              <Avatar
+                className={cn(dims, "ring-2 ring-background")}
+              >
+                <AvatarFallback>{initials(a.name)}</AvatarFallback>
+              </Avatar>
+            </TooltipTrigger>
+            <TooltipContent>{a.name}</TooltipContent>
+          </Tooltip>
+        ))}
+        {extra > 0 && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Avatar className={cn(dims, "ring-2 ring-background")}>
+                <AvatarFallback className="bg-muted text-muted-foreground">
+                  +{extra}
+                </AvatarFallback>
+              </Avatar>
+            </TooltipTrigger>
+            <TooltipContent>
+              {item.assignees
+                .slice(4)
+                .map((a) => a.name)
+                .join(", ")}
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </span>
+    </TooltipProvider>
   );
 }
 
@@ -191,8 +252,7 @@ export function TaskBoard({
         items: g.items.filter((it) => {
           if (statusFilter !== "all" && it.status !== statusFilter) return false;
           if (!q) return true;
-          const hay = `${it.title} ${it.notes ?? ""} ${ownerLabel(it)}`.toLowerCase();
-          return hay.includes(q);
+          return searchHaystack(it).includes(q);
         }),
       }))
       .filter((g) => g.items.length > 0);
@@ -218,7 +278,7 @@ export function TaskBoard({
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search tasks, owners…"
+              placeholder="Search tasks, people…"
               className="pl-8"
             />
           </div>
@@ -265,7 +325,7 @@ export function TaskBoard({
           description={
             query || statusFilter !== "all"
               ? "Try clearing the search or status filter."
-              : "Create a task or let Slack messages flow into the board."
+              : "Create your first task to start tracking work across departments."
           }
         />
       ) : view === "list" ? (
@@ -300,7 +360,7 @@ export function TaskBoard({
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
                         <TableHead className="min-w-[260px]">Task</TableHead>
-                        <TableHead>Owner</TableHead>
+                        <TableHead>Assignees</TableHead>
                         <TableHead>Priority</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Due</TableHead>
@@ -322,7 +382,7 @@ export function TaskBoard({
                             )}
                           </TableCell>
                           <TableCell>
-                            <OwnerAvatar item={it} />
+                            <AssigneeStack item={it} />
                           </TableCell>
                           <TableCell>
                             <PriorityBadge value={it.priority} />
@@ -393,9 +453,7 @@ export function TaskBoard({
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <span className="flex min-w-0 items-center gap-1.5">
                             <DeptDot color={it.departmentColor} />
-                            <span className="truncate text-[11px] text-muted-foreground">
-                              {ownerLabel(it)}
-                            </span>
+                            <AssigneeStack item={it} size="sm" />
                           </span>
                           <PriorityBadge value={it.priority} />
                         </div>

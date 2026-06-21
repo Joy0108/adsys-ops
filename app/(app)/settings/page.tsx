@@ -1,4 +1,4 @@
-import { Plug, Users, Info, ShieldCheck } from "lucide-react";
+import { Server, Users, Info, ShieldCheck } from "lucide-react";
 import { getCurrentUser, listUsers } from "@/lib/auth/session";
 import { listDepartments } from "@/lib/domain/lookups";
 import { PageHeader } from "@/components/shell/page-header";
@@ -27,21 +27,12 @@ export default async function SettingsPage() {
     listDepartments(),
   ]);
 
-  // Read integration env on the server (this is the go-live checklist).
+  // Read the environment on the server — this is the go-live checklist.
   const dbMode =
     process.env.APP_DB_MODE ?? (process.env.DATABASE_URL ? "cloud" : "local");
-  const aiProvider = process.env.AI_PROVIDER ?? "rules";
-  const slackConfigured = !!process.env.SLACK_BOT_TOKEN;
-  const geminiConfigured = !!process.env.GEMINI_API_KEY;
   const authMode = process.env.AUTH_MODE ?? "dev";
 
-  const env: IntegrationEnv = {
-    dbMode,
-    authMode,
-    aiProvider,
-    slackConfigured,
-    geminiConfigured,
-  };
+  const env: IntegrationEnv = { dbMode, authMode };
 
   const members = users.map((u) => ({
     id: u.id,
@@ -55,19 +46,19 @@ export default async function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Integrations, your team & roles, and how Adsys Ops is wired together."
+        description="Your environment, team & roles, and how Adsys Ops is wired together."
       />
 
-      {/* 1) Integrations & Environment */}
+      {/* 1) Environment */}
       <Card className="glass">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Plug className="h-4 w-4 text-muted-foreground" />
-            <CardTitle>Integrations &amp; Environment</CardTitle>
+            <Server className="h-4 w-4 text-muted-foreground" />
+            <CardTitle>Environment</CardTitle>
           </div>
           <CardDescription>
             Live status of each backing service. Use this as your go-live
-            checklist — every hint points to the .env.local key that turns it on.
+            checklist — every hint points to the .env.local key that switches it.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -110,22 +101,23 @@ export default async function SettingsPage() {
             <span className="font-medium text-foreground">Adsys Ops</span> is the
             operations cockpit for Adsys MedTech — replacing scattered
             spreadsheets and chat threads with one place for work items,
-            procurement, inventory and approvals.
+            procurement and inventory.
           </p>
           <p>
             It runs entirely on a{" "}
-            <span className="font-medium text-foreground">free-tier stack</span>:
-            Next.js on the App Router, an embedded PGlite database (or Supabase
-            when you flip the switch), and a rules-based parser that upgrades to
-            Gemini or Claude when a key is present.
+            <span className="font-medium text-foreground">
+              free, self-contained stack
+            </span>
+            : Next.js on the App Router and an embedded PGlite database (or
+            Supabase when you flip the switch). No paid services to keep it
+            running.
           </p>
           <div className="flex items-start gap-2 rounded-lg border bg-accent/30 p-3 text-foreground">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <p className="text-xs leading-relaxed">
-              Slack and manual entry both feed the{" "}
-              <span className="font-medium">same data</span>. A message in an ops
-              channel and a form submitted here land in the exact same tables —
-              so nothing is lost whichever way your team works.
+              <span className="font-medium">No Slack, no external AI.</span> Those
+              integrations have been removed — data is entered directly in-app,
+              so there is nothing extra to configure and nothing to go down.
             </p>
           </div>
           <p className="text-xs">

@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ChevronRight,
+  ChevronDown,
   Search,
   Boxes,
   ClipboardList,
   Building2,
-  Package,
   Inbox,
+  Trash2,
+  PackagePlus,
+  Info,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -28,6 +31,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -35,12 +45,37 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
-import { PrStatusBadge, PoStatusBadge, UrgencyBadge } from "@/components/shared/badges";
+import {
+  PrStatusBadge,
+  PoStatusBadge,
+  UrgencyBadge,
+} from "@/components/shared/badges";
 import { PR_STATUS } from "@/lib/domain/labels";
 import { cn, formatINR } from "@/lib/utils";
 import { RequestCreateDialog } from "./request-create-dialog";
-import { advanceRequestAction } from "@/app/(app)/procurement/actions";
+import { NewOrderDialog } from "./new-order-dialog";
+import { VendorDialog } from "./vendor-dialog";
+import { AttachmentsControl } from "./attachments-control";
+import {
+  advanceRequestAction,
+  updateOrderStatusAction,
+  deleteOrderAction,
+} from "@/app/(app)/procurement/actions";
 
 // ---------------------------------------------------------------- types
 type PR = {
@@ -57,19 +92,37 @@ type PR = {
   requestedByName: string | null;
 };
 
-type PO = {
+type OrderItem = {
   id: string;
-  zohoPoId: string | null;
-  poDate: string | null;
+  orderId: string;
+  inventoryItemId: string | null;
+  itemName: string;
+  qty: number;
+  unit: string | null;
   unitCost: string | null;
-  totalValue: string | null;
-  paymentTerms: string | null;
-  pocText: string | null;
-  leadTimeDays: number | null;
+  newCategory: string | null;
+  newLocation: string | null;
+  newSku: string | null;
+  createdInventory: boolean;
+};
+
+type Order = {
+  id: string;
+  poId: string | null;
+  vendorId: string | null;
+  vendorName: string | null;
+  poDate: string | null;
   expDelivery: string | null;
   deliveredOn: string | null;
   status: string;
-  vendorName: string | null;
+  paymentTerms: string | null;
+  pocText: string | null;
+  notes: string | null;
+  appliedToInventory: boolean;
+  createdAt: Date | string;
+  items: OrderItem[];
+  itemCount: number;
+  total: number;
 };
 
 type Vendor = {
@@ -83,17 +136,16 @@ type Vendor = {
   leadTimeDays: number | null;
 };
 
-type Item = {
-  id: string;
-  sku: string | null;
-  name: string;
-  category: string | null;
-  unit: string | null;
-  stdPrice: string | null;
-  preferredVendorId: string | null;
-};
-
 type Dept = { id: string; name: string };
+type VendorOption = { id: string; name: string };
+type InventoryOption = {
+  id: string;
+  name: string;
+  sku?: string | null;
+  unit?: string | null;
+  location: string | null;
+  onHand: number;
+};
 
 // requested → in_review → approved → ordered
 const PR_FLOW: Record<string, { next: string; label: string } | null> = {
@@ -111,6 +163,13 @@ const PR_FILTERS = [
   { value: "approved", label: "Approved" },
   { value: "ordered", label: "Ordered" },
 ] as const;
+
+const ORDER_STATUSES = [
+  { value: "draft", label: "Draft" },
+  { value: "ordered", label: "Ordered" },
+  { value: "delivered", label: "Delivered" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 function fmtDate(d: string | null | undefined) {
   if (!d) return "—";
@@ -131,16 +190,26 @@ export function ProcurementTabs({
   requests,
   orders,
   vendors,
-  items,
   departments,
+  vendorOptions,
+  inventoryOptions,
+  categories,
+  attachmentCounts,
   defaultTab = "requests",
+  autoOpenRequest = false,
+  autoOpenOrder = false,
 }: {
   requests: PR[];
-  orders: PO[];
+  orders: Order[];
   vendors: Vendor[];
-  items: Item[];
   departments: Dept[];
+  vendorOptions: VendorOption[];
+  inventoryOptions: InventoryOption[];
+  categories: string[];
+  attachmentCounts: Record<string, number>;
   defaultTab?: string;
+  autoOpenRequest?: boolean;
+  autoOpenOrder?: boolean;
 }) {
   const router = useRouter();
   const [tab, setTab] = React.useState(defaultTab);
@@ -153,6 +222,7 @@ export function ProcurementTabs({
     setTab(value);
     const params = new URLSearchParams(window.location.search);
     params.set("tab", value);
+    params.delete("new");
     router.replace(`/procurement?${params.toString()}`, { scroll: false });
   }
 
@@ -162,36 +232,45 @@ export function ProcurementTabs({
         <TabsTrigger value="requests">
           <ClipboardList className="mr-1.5 h-4 w-4" />
           Requests
-          <Badge variant="muted" className="ml-2">{requests.length}</Badge>
+          <Badge variant="muted" className="ml-2">
+            {requests.length}
+          </Badge>
         </TabsTrigger>
         <TabsTrigger value="orders">
           <Boxes className="mr-1.5 h-4 w-4" />
           Orders
-          <Badge variant="muted" className="ml-2">{orders.length}</Badge>
+          <Badge variant="muted" className="ml-2">
+            {orders.length}
+          </Badge>
         </TabsTrigger>
         <TabsTrigger value="vendors">
           <Building2 className="mr-1.5 h-4 w-4" />
           Vendors
-          <Badge variant="muted" className="ml-2">{vendors.length}</Badge>
-        </TabsTrigger>
-        <TabsTrigger value="items">
-          <Package className="mr-1.5 h-4 w-4" />
-          Items
-          <Badge variant="muted" className="ml-2">{items.length}</Badge>
+          <Badge variant="muted" className="ml-2">
+            {vendors.length}
+          </Badge>
         </TabsTrigger>
       </TabsList>
 
       <TabsContent value="requests">
-        <RequestsTab requests={requests} departments={departments} />
+        <RequestsTab
+          requests={requests}
+          departments={departments}
+          attachmentCounts={attachmentCounts}
+          autoOpen={autoOpenRequest}
+        />
       </TabsContent>
       <TabsContent value="orders">
-        <OrdersTab orders={orders} />
+        <OrdersTab
+          orders={orders}
+          vendorOptions={vendorOptions}
+          inventoryOptions={inventoryOptions}
+          categories={categories}
+          autoOpen={autoOpenOrder}
+        />
       </TabsContent>
       <TabsContent value="vendors">
         <VendorsTab vendors={vendors} />
-      </TabsContent>
-      <TabsContent value="items">
-        <ItemsTab items={items} />
       </TabsContent>
     </Tabs>
   );
@@ -201,9 +280,13 @@ export function ProcurementTabs({
 function RequestsTab({
   requests,
   departments,
+  attachmentCounts,
+  autoOpen,
 }: {
   requests: PR[];
   departments: Dept[];
+  attachmentCounts: Record<string, number>;
+  autoOpen: boolean;
 }) {
   const router = useRouter();
   const [filter, setFilter] = React.useState<string>("all");
@@ -217,7 +300,10 @@ function RequestsTab({
   }, [requests]);
 
   const visible = React.useMemo(
-    () => (filter === "all" ? requests : requests.filter((r) => r.status === filter)),
+    () =>
+      filter === "all"
+        ? requests
+        : requests.filter((r) => r.status === filter),
     [requests, filter],
   );
 
@@ -265,12 +351,14 @@ function RequestsTab({
                 className="h-8"
               >
                 {f.label}
-                <span className="ml-1.5 text-xs text-muted-foreground">{count}</span>
+                <span className="ml-1.5 text-xs text-muted-foreground">
+                  {count}
+                </span>
               </Button>
             );
           })}
         </div>
-        <RequestCreateDialog departments={departments} />
+        <RequestCreateDialog departments={departments} defaultOpen={autoOpen} />
       </div>
 
       {visible.length === 0 ? (
@@ -330,11 +418,20 @@ function RequestsTab({
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+                <div className="flex shrink-0 items-center gap-1 self-start sm:self-center">
+                  <AttachmentsControl
+                    entityType="purchase_request"
+                    entityId={r.id}
+                    count={attachmentCounts[r.id] ?? 0}
+                  />
                   {canAct ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button size="sm" variant="outline" disabled={rowPending}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={rowPending}
+                        >
                           Advance
                           <ChevronRight className="ml-1 h-4 w-4" />
                         </Button>
@@ -360,7 +457,7 @@ function RequestsTab({
                       </DropdownMenuContent>
                     </DropdownMenu>
                   ) : (
-                    <span className="text-xs text-muted-foreground">
+                    <span className="px-1 text-xs text-muted-foreground">
                       {r.status === "ordered" ? "Ordered" : "Closed"}
                     </span>
                   )}
@@ -375,33 +472,111 @@ function RequestsTab({
 }
 
 // ---------------------------------------------------------------- Orders
-function OrdersTab({ orders }: { orders: PO[] }) {
+function OrdersTab({
+  orders,
+  vendorOptions,
+  inventoryOptions,
+  categories,
+  autoOpen,
+}: {
+  orders: Order[];
+  vendorOptions: VendorOption[];
+  inventoryOptions: InventoryOption[];
+  categories: string[];
+  autoOpen: boolean;
+}) {
+  const router = useRouter();
   const [q, setQ] = React.useState("");
+  const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+  const [pendingId, setPendingId] = React.useState<string | null>(null);
+  const [isPending, startTransition] = React.useTransition();
+  const [confirmDelete, setConfirmDelete] = React.useState<Order | null>(null);
 
   const visible = React.useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (!needle) return orders;
     return orders.filter(
       (o) =>
-        (o.zohoPoId ?? "").toLowerCase().includes(needle) ||
+        (o.poId ?? "").toLowerCase().includes(needle) ||
         (o.vendorName ?? "").toLowerCase().includes(needle),
     );
   }, [orders, q]);
 
+  function toggle(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function changeStatus(o: Order, status: string) {
+    if (status === o.status) return;
+    setPendingId(o.id);
+    startTransition(async () => {
+      const res = await updateOrderStatusAction(o.id, status);
+      setPendingId(null);
+      if (res.ok) {
+        toast.success(
+          status === "delivered"
+            ? "Delivered — inventory updated."
+            : `Order set to ${status}.`,
+        );
+        router.refresh();
+      } else {
+        toast.error("Could not update status.");
+      }
+    });
+  }
+
+  function doDelete(o: Order) {
+    setPendingId(o.id);
+    startTransition(async () => {
+      const res = await deleteOrderAction(o.id);
+      setPendingId(null);
+      setConfirmDelete(null);
+      if (res.ok) {
+        toast.success("Order deleted.");
+        router.refresh();
+      } else {
+        toast.error("Could not delete order.");
+      }
+    });
+  }
+
   return (
     <div className="space-y-4">
-      <SearchBar
-        value={q}
-        onChange={setQ}
-        placeholder="Search PO id or vendor…"
-        count={visible.length}
-        noun="orders"
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative max-w-sm flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search PO id or vendor…"
+            className="pl-9"
+          />
+        </div>
+        <NewOrderDialog
+          vendors={vendorOptions}
+          inventoryOptions={inventoryOptions}
+          categories={categories}
+          defaultOpen={autoOpen}
+        />
+      </div>
+
       {visible.length === 0 ? (
         <EmptyState
           icon={<Boxes className="h-8 w-8" />}
           title="No purchase orders"
-          description="Approved requests become POs here once raised in Zoho."
+          description="Create an order, then mark it Delivered to push stock into Inventory."
+          action={
+            <NewOrderDialog
+              vendors={vendorOptions}
+              inventoryOptions={inventoryOptions}
+              categories={categories}
+            />
+          }
         />
       ) : (
         <Card className="overflow-hidden">
@@ -409,56 +584,214 @@ function OrdersTab({ orders }: { orders: PO[] }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>PO</TableHead>
+                  <TableHead className="w-8" />
+                  <TableHead>PO ID</TableHead>
                   <TableHead>Vendor</TableHead>
-                  <TableHead>Qty</TableHead>
-                  <TableHead className="text-right">Unit cost</TableHead>
+                  <TableHead>Items</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Exp. delivery</TableHead>
-                  <TableHead>Delivered</TableHead>
-                  <TableHead>Terms</TableHead>
-                  <TableHead>POC</TableHead>
+                  <TableHead>Order date</TableHead>
+                  <TableHead>Expected / Delivered</TableHead>
+                  <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visible.map((o) => (
-                  <TableRow key={o.id}>
-                    <TableCell className="font-mono text-xs">
-                      {o.zohoPoId ?? "—"}
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      {o.vendorName ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">n/a</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatINR(Number(o.unitCost))}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatINR(Number(o.totalValue))}
-                    </TableCell>
-                    <TableCell>
-                      <PoStatusBadge value={o.status} />
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {fmtDate(o.expDelivery)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {fmtDate(o.deliveredOn)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {o.paymentTerms ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {o.pocText ?? "—"}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {visible.map((o) => {
+                  const isOpen = expanded.has(o.id);
+                  const rowPending = isPending && pendingId === o.id;
+                  return (
+                    <React.Fragment key={o.id}>
+                      <TableRow
+                        className={cn(rowPending && "opacity-60")}
+                      >
+                        <TableCell className="py-2">
+                          {o.items.length > 0 && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-muted-foreground"
+                              onClick={() => toggle(o.id)}
+                              aria-label={isOpen ? "Collapse" : "Expand"}
+                            >
+                              {isOpen ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                            </Button>
+                          )}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {o.poId ?? "—"}
+                        </TableCell>
+                        <TableCell className="font-medium">
+                          {o.vendorName ?? "—"}
+                        </TableCell>
+                        <TableCell>
+                          <button
+                            type="button"
+                            onClick={() => o.items.length > 0 && toggle(o.id)}
+                            className="text-sm text-muted-foreground hover:text-foreground"
+                          >
+                            {o.itemCount}{" "}
+                            {o.itemCount === 1 ? "item" : "items"}
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatINR(o.total)}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <Select
+                              value={o.status}
+                              onValueChange={(v) => changeStatus(o, v)}
+                              disabled={rowPending}
+                            >
+                              <SelectTrigger className="h-8 w-[130px]">
+                                <SelectValue>
+                                  <PoStatusBadge value={o.status} />
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {ORDER_STATUSES.map((s) => (
+                                  <SelectItem key={s.value} value={s.value}>
+                                    {s.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="text-muted-foreground">
+                                    <Info className="h-3.5 w-3.5" />
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-56">
+                                  Setting status to Delivered updates inventory
+                                  automatically; moving out of Delivered
+                                  reverses it.
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {fmtDate(o.poDate)}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {o.deliveredOn ? (
+                            <span className="text-success">
+                              Delivered {fmtDate(o.deliveredOn)}
+                            </span>
+                          ) : (
+                            <>Exp. {fmtDate(o.expDelivery)}</>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                            disabled={rowPending}
+                            onClick={() => setConfirmDelete(o)}
+                            aria-label="Delete order"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+
+                      {isOpen && o.items.length > 0 && (
+                        <TableRow className="bg-muted/30 hover:bg-muted/30">
+                          <TableCell />
+                          <TableCell colSpan={8} className="py-3">
+                            <div className="space-y-1.5">
+                              {o.items.map((line) => {
+                                const isNewItem =
+                                  line.createdInventory ||
+                                  !!line.newCategory ||
+                                  !line.inventoryItemId;
+                                return (
+                                  <div
+                                    key={line.id}
+                                    className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+                                  >
+                                    <span className="font-medium">
+                                      {line.itemName}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                      ×{line.qty}
+                                      {line.unit ? ` ${line.unit}` : ""}
+                                    </span>
+                                    {line.unitCost != null && (
+                                      <span className="text-muted-foreground tabular-nums">
+                                        @ {formatINR(Number(line.unitCost))}
+                                      </span>
+                                    )}
+                                    {isNewItem && (
+                                      <Badge
+                                        variant="info"
+                                        className="gap-1"
+                                      >
+                                        <PackagePlus className="h-3 w-3" />
+                                        new → inventory
+                                      </Badge>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                              {o.notes && (
+                                <p className="pt-1 text-xs text-muted-foreground">
+                                  {o.notes}
+                                </p>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
         </Card>
       )}
+
+      <Dialog
+        open={confirmDelete != null}
+        onOpenChange={(o) => {
+          if (!o) setConfirmDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete order?</DialogTitle>
+            <DialogDescription>
+              {confirmDelete?.appliedToInventory
+                ? "This order is delivered — deleting it will also reverse the stock it added to inventory."
+                : "This permanently removes the purchase order and its line items."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setConfirmDelete(null)}
+              disabled={isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => confirmDelete && doDelete(confirmDelete)}
+              disabled={isPending}
+            >
+              {isPending ? "Deleting…" : "Delete order"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -480,18 +813,29 @@ function VendorsTab({ vendors }: { vendors: Vendor[] }) {
 
   return (
     <div className="space-y-4">
-      <SearchBar
-        value={q}
-        onChange={setQ}
-        placeholder="Search vendor, contact or city…"
-        count={visible.length}
-        noun="vendors"
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative max-w-sm flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search vendor, contact or city…"
+            className="pl-9"
+          />
+        </div>
+        <VendorDialog />
+      </div>
+
       {visible.length === 0 ? (
         <EmptyState
           icon={<Building2 className="h-8 w-8" />}
           title="No vendors found"
-          description="Try a different search."
+          description={
+            vendors.length === 0
+              ? "Add your first supplier to pick it on orders."
+              : "Try a different search."
+          }
+          action={vendors.length === 0 ? <VendorDialog /> : undefined}
         />
       ) : (
         <Card className="overflow-hidden">
@@ -529,114 +873,6 @@ function VendorsTab({ vendors }: { vendors: Vendor[] }) {
           </div>
         </Card>
       )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- Items
-function ItemsTab({ items }: { items: Item[] }) {
-  const [q, setQ] = React.useState("");
-
-  const visible = React.useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter(
-      (it) =>
-        it.name.toLowerCase().includes(needle) ||
-        (it.sku ?? "").toLowerCase().includes(needle) ||
-        (it.category ?? "").toLowerCase().includes(needle),
-    );
-  }, [items, q]);
-
-  return (
-    <div className="space-y-4">
-      <SearchBar
-        value={q}
-        onChange={setQ}
-        placeholder="Search SKU, name or category…"
-        count={visible.length}
-        noun="items"
-      />
-      {visible.length === 0 ? (
-        <EmptyState
-          icon={<Package className="h-8 w-8" />}
-          title="No items found"
-          description="Try a different search."
-        />
-      ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>SKU</TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Unit</TableHead>
-                  <TableHead className="text-right">Std price</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visible.map((it) => (
-                  <TableRow key={it.id}>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {it.sku ?? "—"}
-                    </TableCell>
-                    <TableCell className="font-medium">{it.name}</TableCell>
-                    <TableCell>
-                      {it.category ? (
-                        <Badge variant="muted">{it.category}</Badge>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {it.unit ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {it.stdPrice != null
-                        ? formatINR(Number(it.stdPrice))
-                        : "—"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </Card>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- shared
-function SearchBar({
-  value,
-  onChange,
-  placeholder,
-  count,
-  noun,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  count: number;
-  noun: string;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="relative max-w-sm flex-1">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="pl-9"
-        />
-      </div>
-      <span className="text-xs text-muted-foreground">
-        {count} {noun}
-      </span>
     </div>
   );
 }

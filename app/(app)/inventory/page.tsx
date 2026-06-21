@@ -3,12 +3,24 @@ import {
   listCategories,
   listAlerts,
   inventoryStats,
+  listInventoryOptions,
 } from "@/lib/domain/inventory";
-import { listUserOptions } from "@/lib/domain/lookups";
 import { PageHeader } from "@/components/shell/page-header";
 import { StatCard } from "@/components/shared/stat-card";
+import { Button } from "@/components/ui/button";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
-import { Boxes, PackageMinus, CalendarClock, TriangleAlert, BellRing } from "lucide-react";
+import { ItemDialog } from "@/components/inventory/item-dialog";
+import { WithdrawalDialog } from "@/components/inventory/withdrawal-dialog";
+import {
+  Boxes,
+  PackageMinus,
+  CalendarClock,
+  TriangleAlert,
+  BellRing,
+  Plus,
+} from "lucide-react";
+
+export const dynamic = "force-dynamic";
 
 export default async function InventoryPage({
   searchParams,
@@ -16,19 +28,22 @@ export default async function InventoryPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const pick = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const pick = (v: string | string[] | undefined) =>
+    Array.isArray(v) ? v[0] : v;
 
   const tab = pick(sp.tab) === "alerts" ? "alerts" : "items";
   const category = pick(sp.category);
   const q = pick(sp.q);
-  const autoOpen = pick(sp.new) === "withdrawal";
+  const newParam = pick(sp.new);
+  const autoOpenWithdrawal = newParam === "withdrawal";
+  const autoOpenItem = newParam === "item";
 
-  const [items, categories, alerts, inv, users] = await Promise.all([
+  const [items, categories, alerts, inv, options] = await Promise.all([
     listInventory({ category: category || undefined, q: q || undefined }),
     listCategories(),
     listAlerts(true),
     inventoryStats(),
-    listUserOptions(),
+    listInventoryOptions(),
   ]);
 
   return (
@@ -36,6 +51,27 @@ export default async function InventoryPage({
       <PageHeader
         title="Inventory"
         description="Rack stock, reorder levels and expiry"
+        actions={
+          <>
+            <WithdrawalDialog
+              items={options}
+              trigger={
+                <Button variant="outline" size="sm">
+                  <PackageMinus className="mr-1.5 h-4 w-4" />
+                  Log Withdrawal
+                </Button>
+              }
+            />
+            <ItemDialog
+              trigger={
+                <Button size="sm">
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  New Item
+                </Button>
+              }
+            />
+          </>
+        }
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -77,11 +113,21 @@ export default async function InventoryPage({
         items={items}
         alerts={alerts}
         categories={categories}
-        users={users}
         defaultTab={tab}
         defaultCategory={category ?? null}
-        autoOpenWithdrawal={autoOpen}
       />
+
+      {/* Auto-open dialogs driven by ?new= */}
+      {autoOpenWithdrawal && (
+        <WithdrawalDialog
+          items={options}
+          defaultOpen
+          trigger={<span className="hidden" aria-hidden />}
+        />
+      )}
+      {autoOpenItem && (
+        <ItemDialog defaultOpen trigger={<span className="hidden" aria-hidden />} />
+      )}
     </div>
   );
 }

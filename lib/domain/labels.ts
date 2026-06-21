@@ -38,18 +38,9 @@ export const PR_STATUS: Record<string, { label: string; variant: Variant }> = {
 
 export const PO_STATUS: Record<string, { label: string; variant: Variant }> = {
   draft: { label: "Draft", variant: "muted" },
-  approved: { label: "Approved", variant: "info" },
   ordered: { label: "Ordered", variant: "info" },
   delivered: { label: "Delivered", variant: "success" },
-  closed: { label: "Closed", variant: "secondary" },
   cancelled: { label: "Cancelled", variant: "destructive" },
-};
-
-export const APPROVAL_STATUS: Record<string, { label: string; variant: Variant }> = {
-  pending: { label: "Pending", variant: "warning" },
-  approved: { label: "Approved", variant: "success" },
-  rejected: { label: "Rejected", variant: "destructive" },
-  escalated: { label: "Escalated", variant: "destructive" },
 };
 
 export const ALERT_TYPE: Record<string, { label: string; variant: Variant }> = {

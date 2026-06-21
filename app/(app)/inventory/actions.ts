@@ -2,7 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth/session";
-import { logWithdrawal, resolveAlert } from "@/lib/domain/inventory";
+import {
+  logWithdrawal,
+  resolveAlert,
+  createInventoryItem,
+  updateInventoryItem,
+  type CreateInventoryInput,
+} from "@/lib/domain/inventory";
+
+function revalidate() {
+  revalidatePath("/inventory");
+  revalidatePath("/dashboard");
+  revalidatePath("/insights");
+}
 
 export async function logWithdrawalAction(input: {
   inventoryItemId: string;
@@ -23,8 +35,7 @@ export async function logWithdrawalAction(input: {
     actor?.id ?? null,
   );
 
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
+  revalidate();
   return { ok: true as const, remaining };
 }
 
@@ -32,7 +43,46 @@ export async function resolveAlertAction(id: string) {
   const actor = await getCurrentUser();
   await resolveAlert(id, actor?.id ?? null);
 
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
+  revalidate();
   return { ok: true as const };
+}
+
+export async function createItemAction(input: CreateInventoryInput) {
+  const actor = await getCurrentUser();
+  if (!input.name?.trim()) {
+    return { ok: false as const, error: "Name is required." };
+  }
+
+  const row = await createInventoryItem(
+    {
+      name: input.name.trim(),
+      sku: input.sku?.trim() || null,
+      category: input.category?.trim() || null,
+      location: input.location?.trim() || null,
+      unit: input.unit?.trim() || null,
+      packSize: input.packSize?.trim() || null,
+      onHand: input.onHand ?? 0,
+      reorderLevel: input.reorderLevel ?? null,
+      expiryDate: input.expiryDate || null,
+    },
+    actor?.id,
+  );
+
+  revalidate();
+  return { ok: true as const, item: row };
+}
+
+export async function updateItemAction(
+  id: string,
+  patch: Partial<CreateInventoryInput>,
+) {
+  const actor = await getCurrentUser();
+  if (patch.name !== undefined && !patch.name.trim()) {
+    return { ok: false as const, error: "Name is required." };
+  }
+
+  const row = await updateInventoryItem(id, patch, actor?.id);
+
+  revalidate();
+  return { ok: true as const, item: row };
 }

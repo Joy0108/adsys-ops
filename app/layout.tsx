@@ -8,7 +8,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 export const metadata: Metadata = {
   title: "Adsys Ops — Operations Command Center",
   description:
-    "AI-powered operations management for Adsys MedTech. Tasks, procurement, inventory and approvals — driven by Slack and manual entry.",
+    "Self-contained operations management for Adsys MedTech: tasks, procurement and inventory, connected end to end.",
 };
 
 export default function RootLayout({

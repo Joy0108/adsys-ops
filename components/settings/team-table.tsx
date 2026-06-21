@@ -22,7 +22,10 @@ export type TeamMember = {
   departmentName: string | null;
 };
 
-const ROLE_VARIANT: Record<Role, "default" | "secondary" | "info" | "warning" | "success" | "muted"> = {
+const ROLE_VARIANT: Record<
+  Role,
+  "default" | "secondary" | "info" | "warning" | "success" | "muted"
+> = {
   admin: "default",
   manager: "info",
   procurement: "warning",
@@ -95,7 +98,7 @@ export function TeamTable({
         </Table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Role management — Phase 2 (assign via DB/seed for now).
+        Role management — assign via seed/DB for now. This view is read-only.
       </p>
     </div>
   );

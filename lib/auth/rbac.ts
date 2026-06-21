@@ -14,7 +14,6 @@ export type Resource =
   | "tasks"
   | "procurement"
   | "inventory"
-  | "approvals"
   | "dashboard"
   | "insights"
   | "settings";
@@ -26,11 +25,11 @@ const ROLE_PERMS: Record<Role, string[]> = {
   admin: ["*"],
   manager: [
     "tasks:*", "procurement:view", "procurement:create", "procurement:edit",
-    "inventory:view", "approvals:*", "dashboard:view", "insights:view",
+    "inventory:view", "dashboard:view", "insights:view",
   ],
   procurement: [
     "tasks:view", "tasks:create", "procurement:*", "inventory:view",
-    "inventory:edit", "approvals:view", "dashboard:view", "insights:view",
+    "inventory:edit", "dashboard:view", "insights:view",
   ],
   inventory: [
     "tasks:view", "tasks:create", "inventory:*", "procurement:view",
@@ -38,7 +37,7 @@ const ROLE_PERMS: Record<Role, string[]> = {
   ],
   finance: [
     "tasks:view", "procurement:view", "inventory:view",
-    "approvals:view", "approvals:approve", "dashboard:view", "insights:view",
+    "dashboard:view", "insights:view",
   ],
   member: [
     "tasks:view", "tasks:create", "tasks:edit", "inventory:view",

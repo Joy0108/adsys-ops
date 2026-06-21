@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { expiryTier } from "@/lib/utils";
 import {
-  WORK_STATUS, PRIORITY, URGENCY, PR_STATUS, PO_STATUS, APPROVAL_STATUS,
+  WORK_STATUS, PRIORITY, URGENCY, PR_STATUS, PO_STATUS,
   ALERT_TYPE, EXPIRY_TIER,
 } from "@/lib/domain/labels";
 
@@ -15,7 +15,6 @@ export const PriorityBadge = ({ value }: { value?: string | null }) => <MapBadge
 export const UrgencyBadge = ({ value }: { value?: string | null }) => <MapBadge map={URGENCY} value={value} />;
 export const PrStatusBadge = ({ value }: { value?: string | null }) => <MapBadge map={PR_STATUS} value={value} />;
 export const PoStatusBadge = ({ value }: { value?: string | null }) => <MapBadge map={PO_STATUS} value={value} />;
-export const ApprovalStatusBadge = ({ value }: { value?: string | null }) => <MapBadge map={APPROVAL_STATUS} value={value} />;
 export const AlertTypeBadge = ({ value }: { value?: string | null }) => <MapBadge map={ALERT_TYPE} value={value} />;
 
 export function ExpiryBadge({ date }: { date?: string | Date | null }) {

@@ -14,10 +14,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { formatINR } from "@/lib/utils";
-import { BarChart3, PieChart as PieIcon } from "lucide-react";
+import { BarChart3, PieChart as PieIcon, Boxes } from "lucide-react";
 
 // Pleasant, dark/light-friendly palette for chart series.
 const PALETTE = [
@@ -102,7 +108,11 @@ export function DashboardCharts({
                 margin={{ top: 4, right: 12, left: 4, bottom: 0 }}
                 barGap={2}
               >
-                <CartesianGrid horizontal={false} stroke={GRID} strokeDasharray="3 3" />
+                <CartesianGrid
+                  horizontal={false}
+                  stroke={GRID}
+                  strokeDasharray="3 3"
+                />
                 <XAxis
                   type="number"
                   allowDecimals={false}
@@ -129,8 +139,20 @@ export function DashboardCharts({
                   iconSize={8}
                   wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
                 />
-                <Bar dataKey="open" name="Open" fill="#6366f1" radius={[0, 4, 4, 0]} barSize={10} />
-                <Bar dataKey="done" name="Done" fill="#22c55e" radius={[0, 4, 4, 0]} barSize={10} />
+                <Bar
+                  dataKey="open"
+                  name="Open"
+                  fill="#6366f1"
+                  radius={[0, 4, 4, 0]}
+                  barSize={10}
+                />
+                <Bar
+                  dataKey="done"
+                  name="Done"
+                  fill="#22c55e"
+                  radius={[0, 4, 4, 0]}
+                  barSize={10}
+                />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -147,13 +169,17 @@ export function DashboardCharts({
       <Card className="lg:col-span-1">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Spend by vendor</CardTitle>
-          <CardDescription>Top vendors by PO value</CardDescription>
+          <CardDescription>Top vendors by order value</CardDescription>
         </CardHeader>
         <CardContent>
           {hasVendors ? (
             <ResponsiveContainer width="100%" height={260}>
               <PieChart>
-                <Tooltip content={<ChartTooltip valueFormatter={(v) => formatINR(v)} />} />
+                <Tooltip
+                  content={
+                    <ChartTooltip valueFormatter={(v) => formatINR(v)} />
+                  }
+                />
                 <Pie
                   data={topVendors}
                   dataKey="value"
@@ -179,7 +205,7 @@ export function DashboardCharts({
             <EmptyState
               icon={<PieIcon className="h-6 w-6" />}
               title="No spend recorded"
-              description="Vendor spend appears once POs are placed."
+              description="Vendor spend appears once orders are placed."
             />
           )}
         </CardContent>
@@ -198,7 +224,11 @@ export function DashboardCharts({
                 data={byCategory}
                 margin={{ top: 4, right: 8, left: -16, bottom: 0 }}
               >
-                <CartesianGrid vertical={false} stroke={GRID} strokeDasharray="3 3" />
+                <CartesianGrid
+                  vertical={false}
+                  stroke={GRID}
+                  strokeDasharray="3 3"
+                />
                 <XAxis
                   dataKey="name"
                   stroke={AXIS}
@@ -230,7 +260,7 @@ export function DashboardCharts({
             </ResponsiveContainer>
           ) : (
             <EmptyState
-              icon={<BarChart3 className="h-6 w-6" />}
+              icon={<Boxes className="h-6 w-6" />}
               title="No inventory yet"
               description="Stock categories appear once items are added."
             />

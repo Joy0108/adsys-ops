@@ -116,8 +116,7 @@ export function RequestCreateDialog({
         <DialogHeader>
           <DialogTitle>New purchase request</DialogTitle>
           <DialogDescription>
-            Raise a request for review and approval. It enters the pipeline at
-            “Requested”.
+            Raise a request for review. It enters the pipeline at “Requested”.
           </DialogDescription>
         </DialogHeader>
 
@@ -159,10 +158,7 @@ export function RequestCreateDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label>Department</Label>
-              <Select
-                value={departmentId}
-                onValueChange={setDepartmentId}
-              >
+              <Select value={departmentId} onValueChange={setDepartmentId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select…" />
                 </SelectTrigger>

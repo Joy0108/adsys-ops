@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, ilike } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { inventoryAlerts, inventoryItems, stockMovements, users } from "@/lib/db/schema";
+import { inventoryAlerts, inventoryItems, stockMovements } from "@/lib/db/schema";
 import { expiryTier } from "@/lib/utils";
 import { writeAudit } from "./audit";
 
@@ -30,29 +30,112 @@ export async function listCategories(): Promise<string[]> {
   return Array.from(new Set(rows.map((r) => r.c).filter(Boolean))) as string[];
 }
 
+/** Lightweight options for order line-item pickers. */
+export async function listInventoryOptions() {
+  const db = await getDb();
+  return db
+    .select({ id: inventoryItems.id, name: inventoryItems.name, sku: inventoryItems.sku, unit: inventoryItems.unit, location: inventoryItems.location, onHand: inventoryItems.onHand })
+    .from(inventoryItems)
+    .orderBy(inventoryItems.name);
+}
+
 export async function listAlerts(openOnly = true) {
   const db = await getDb();
-  const rows = await db
+  return db
     .select({
-      id: inventoryAlerts.id,
-      type: inventoryAlerts.type,
-      severity: inventoryAlerts.severity,
-      daysToStockout: inventoryAlerts.daysToStockout,
-      message: inventoryAlerts.message,
-      status: inventoryAlerts.status,
-      createdAt: inventoryAlerts.createdAt,
-      itemName: inventoryItems.name,
-      itemId: inventoryItems.id,
-      location: inventoryItems.location,
+      id: inventoryAlerts.id, type: inventoryAlerts.type, severity: inventoryAlerts.severity,
+      daysToStockout: inventoryAlerts.daysToStockout, message: inventoryAlerts.message,
+      status: inventoryAlerts.status, createdAt: inventoryAlerts.createdAt,
+      itemName: inventoryItems.name, itemId: inventoryItems.id, location: inventoryItems.location,
     })
     .from(inventoryAlerts)
     .leftJoin(inventoryItems, eq(inventoryAlerts.inventoryItemId, inventoryItems.id))
     .where(openOnly ? eq(inventoryAlerts.status, "open") : undefined)
     .orderBy(desc(inventoryAlerts.createdAt));
-  return rows;
 }
 
-/** Log a withdrawal: decrement on-hand, record movement, refresh low-stock alert. */
+export type CreateInventoryInput = {
+  name: string;
+  sku?: string | null;
+  category?: string | null;
+  location?: string | null;
+  unit?: string | null;
+  packSize?: string | null;
+  onHand?: number;
+  reorderLevel?: number | null;
+  expiryDate?: string | null;
+};
+
+export async function createInventoryItem(input: CreateInventoryInput, actorId?: string | null) {
+  const db = await getDb();
+  const [row] = await db
+    .insert(inventoryItems)
+    .values({
+      name: input.name, sku: input.sku ?? undefined, category: input.category ?? undefined,
+      location: input.location ?? undefined, unit: input.unit ?? undefined, packSize: input.packSize ?? undefined,
+      onHand: input.onHand ?? 0, baseStock: input.onHand ?? 0,
+      reorderLevel: input.reorderLevel ?? undefined, expiryDate: input.expiryDate ?? undefined,
+    })
+    .returning();
+  await writeAudit({ actorId, action: "create", entityType: "inventory_item", entityId: row.id, after: row });
+  return row;
+}
+
+export async function updateInventoryItem(id: string, patch: Partial<CreateInventoryInput>, actorId?: string | null) {
+  const db = await getDb();
+  const [before] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, id));
+  const [row] = await db
+    .update(inventoryItems)
+    .set({
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.sku !== undefined ? { sku: patch.sku ?? null } : {}),
+      ...(patch.category !== undefined ? { category: patch.category ?? null } : {}),
+      ...(patch.location !== undefined ? { location: patch.location ?? null } : {}),
+      ...(patch.unit !== undefined ? { unit: patch.unit ?? null } : {}),
+      ...(patch.packSize !== undefined ? { packSize: patch.packSize ?? null } : {}),
+      ...(patch.onHand !== undefined ? { onHand: patch.onHand } : {}),
+      ...(patch.reorderLevel !== undefined ? { reorderLevel: patch.reorderLevel ?? null } : {}),
+      ...(patch.expiryDate !== undefined ? { expiryDate: patch.expiryDate ?? null } : {}),
+    })
+    .where(eq(inventoryItems.id, id))
+    .returning();
+  await writeAudit({ actorId, action: "update", entityType: "inventory_item", entityId: id, before, after: row });
+  return row;
+}
+
+/** Add stock (e.g. an order was delivered). Records a movement with negative qtyTaken. */
+export async function receiveStock(itemId: string, qty: number, note: string, actorId?: string | null) {
+  const db = await getDb();
+  const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, itemId));
+  if (!item) return;
+  const remaining = item.onHand + qty;
+  await db.update(inventoryItems).set({ onHand: remaining }).where(eq(inventoryItems.id, itemId));
+  await db.insert(stockMovements).values({
+    inventoryItemId: itemId, movedAt: new Date().toISOString().slice(0, 10),
+    qtyTaken: -qty, remaining, notes: note, source: "manual",
+  });
+  // a receipt may clear an open low-stock alert
+  if (item.reorderLevel != null && remaining > item.reorderLevel) {
+    await db.update(inventoryAlerts).set({ status: "resolved" })
+      .where(and(eq(inventoryAlerts.inventoryItemId, itemId), eq(inventoryAlerts.status, "open")));
+  }
+  await writeAudit({ actorId, action: "receive", entityType: "inventory_item", entityId: itemId, before: { onHand: item.onHand }, after: { onHand: remaining } });
+}
+
+/** Reverse a previous receipt (e.g. an order moved out of "delivered"). */
+export async function reverseStock(itemId: string, qty: number, note: string, actorId?: string | null) {
+  const db = await getDb();
+  const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, itemId));
+  if (!item) return;
+  const remaining = Math.max(0, item.onHand - qty);
+  await db.update(inventoryItems).set({ onHand: remaining }).where(eq(inventoryItems.id, itemId));
+  await db.insert(stockMovements).values({
+    inventoryItemId: itemId, movedAt: new Date().toISOString().slice(0, 10),
+    qtyTaken: qty, remaining, notes: note, source: "manual",
+  });
+  await writeAudit({ actorId, action: "reverse", entityType: "inventory_item", entityId: itemId, before: { onHand: item.onHand }, after: { onHand: remaining } });
+}
+
 export async function logWithdrawal(
   input: { inventoryItemId: string; qtyTaken: number; notes?: string | null; takenById?: string | null; reorderFlag?: boolean; source?: string },
   actorId?: string | null,
@@ -62,38 +145,26 @@ export async function logWithdrawal(
   if (!item) throw new Error("Inventory item not found");
   const remaining = Math.max(0, item.onHand - input.qtyTaken);
 
-  const [movement] = await db
-    .insert(stockMovements)
-    .values({
-      inventoryItemId: input.inventoryItemId,
-      movedAt: new Date().toISOString().slice(0, 10),
-      qtyTaken: input.qtyTaken,
-      remaining,
-      takenById: input.takenById ?? undefined,
-      reorderFlag: input.reorderFlag ?? false,
-      notes: input.notes ?? undefined,
-      source: (input.source as any) ?? "manual",
-    })
-    .returning();
+  const [movement] = await db.insert(stockMovements).values({
+    inventoryItemId: input.inventoryItemId, movedAt: new Date().toISOString().slice(0, 10),
+    qtyTaken: input.qtyTaken, remaining, takenById: input.takenById ?? undefined,
+    reorderFlag: input.reorderFlag ?? false, notes: input.notes ?? undefined,
+    source: (input.source as any) ?? "manual",
+  }).returning();
 
   await db.update(inventoryItems).set({ onHand: remaining }).where(eq(inventoryItems.id, input.inventoryItemId));
 
-  // refresh alert
   if (item.reorderLevel != null && remaining <= item.reorderLevel) {
-    const existing = await db
-      .select()
-      .from(inventoryAlerts)
+    const existing = await db.select().from(inventoryAlerts)
       .where(and(eq(inventoryAlerts.inventoryItemId, item.id), eq(inventoryAlerts.status, "open")));
     if (existing.length === 0) {
       await db.insert(inventoryAlerts).values({
-        inventoryItemId: item.id,
-        type: remaining <= 0 ? "low_stock" : "stockout_risk",
+        inventoryItemId: item.id, type: remaining <= 0 ? "low_stock" : "stockout_risk",
         severity: remaining <= 0 ? "high" : "medium",
         message: `${item.name}: ${remaining} left (reorder at ${item.reorderLevel}).`,
       });
     }
   }
-
   await writeAudit({ actorId, action: "withdraw", entityType: "inventory_item", entityId: item.id, before: { onHand: item.onHand }, after: { onHand: remaining } });
   return { movement, remaining };
 }
@@ -118,11 +189,7 @@ export async function inventoryStats() {
     byCategory.set(k, (byCategory.get(k) ?? 0) + 1);
   }
   return {
-    totalItems,
-    low,
-    expiringSoon,
-    critical,
-    openAlerts: alerts.length,
+    totalItems, low, expiringSoon, critical, openAlerts: alerts.length,
     byCategory: Array.from(byCategory.entries()).map(([name, value]) => ({ name, value })),
   };
 }

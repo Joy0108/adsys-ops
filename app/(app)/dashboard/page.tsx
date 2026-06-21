@@ -1,37 +1,39 @@
 import { format } from "date-fns";
 import {
-  Activity,
   AlertTriangle,
   CheckSquare,
+  IndianRupee,
   PackageMinus,
   ShoppingCart,
-  Sparkles,
+  Truck,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDashboardSummary } from "@/lib/domain/dashboard";
-import { listDailyUpdates } from "@/lib/domain/ai-events";
+import { listOrders } from "@/lib/domain/procurement";
 import { PageHeader } from "@/components/shell/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { DashboardCharts } from "@/components/dashboard/charts";
 import { InsightsPanel } from "@/components/dashboard/insights-panel";
-import { RecentActivity } from "@/components/dashboard/recent-activity";
+import { RecentOrders } from "@/components/dashboard/recent-orders";
+import { formatINR } from "@/lib/utils";
 
 export default async function DashboardPage() {
-  const [user, summary, updates] = await Promise.all([
+  const [user, summary, orders] = await Promise.all([
     getCurrentUser(),
     getDashboardSummary(),
-    listDailyUpdates(6),
+    listOrders(),
   ]);
 
-  const { work, proc, inv, appr, ai, insights } = summary;
+  const { work, proc, inv, insights } = summary;
   const firstName = user?.name?.split(/\s+/)[0] ?? "there";
   const today = format(new Date(), "EEEE, d MMMM yyyy");
+  const recentOrders = orders.slice(0, 6);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Dashboard"
-        description={`Good day, ${firstName} — here's your operations snapshot for ${today}.`}
+        title={`Good day, ${firstName}`}
+        description={`Here's your operations snapshot for ${today}.`}
       />
 
       {/* Stat grid */}
@@ -45,37 +47,43 @@ export default async function DashboardPage() {
         <StatCard
           label="Delayed"
           value={work.delayed}
-          hint={work.delayed > 0 ? "Past due — needs attention" : "Nothing overdue"}
+          hint={
+            work.delayed > 0 ? "Past due — needs attention" : "Nothing overdue"
+          }
           tone="destructive"
           icon={<AlertTriangle className="h-4 w-4" />}
         />
         <StatCard
-          label="Pending approvals"
-          value={appr.pending}
-          hint={appr.escalated > 0 ? `${appr.escalated} escalated` : "SLAs on track"}
+          label="Pending requests"
+          value={proc.pendingRequests}
+          hint={`${proc.totalRequests} request${proc.totalRequests === 1 ? "" : "s"} total`}
           tone="warning"
-          icon={<Sparkles className="h-4 w-4" />}
+          icon={<ShoppingCart className="h-4 w-4" />}
         />
         <StatCard
-          label="Active POs"
-          value={proc.activePOs}
-          hint={`${proc.pendingRequests} request${proc.pendingRequests === 1 ? "" : "s"} pending`}
+          label="Active orders"
+          value={proc.activeOrders}
+          hint={`${proc.delivered} delivered`}
           tone="info"
-          icon={<ShoppingCart className="h-4 w-4" />}
+          icon={<Truck className="h-4 w-4" />}
         />
         <StatCard
           label="Low stock"
           value={inv.low}
-          hint={inv.expiringSoon > 0 ? `${inv.expiringSoon} expiring soon` : "Stock levels healthy"}
+          hint={
+            inv.expiringSoon > 0
+              ? `${inv.expiringSoon} expiring soon`
+              : "Stock levels healthy"
+          }
           tone="warning"
           icon={<PackageMinus className="h-4 w-4" />}
         />
         <StatCard
-          label="AI auto-logged"
-          value={ai.autoCommitted}
-          hint={`${ai.pending} awaiting review`}
+          label="Total spend"
+          value={formatINR(proc.totalSpend)}
+          hint={`${proc.totalOrders} order${proc.totalOrders === 1 ? "" : "s"} placed`}
           tone="success"
-          icon={<Activity className="h-4 w-4" />}
+          icon={<IndianRupee className="h-4 w-4" />}
         />
       </div>
 
@@ -86,10 +94,10 @@ export default async function DashboardPage() {
         byCategory={inv.byCategory}
       />
 
-      {/* Insights + recent activity */}
+      {/* Insights + recent orders */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <InsightsPanel insights={insights} />
-        <RecentActivity updates={updates} />
+        <RecentOrders orders={recentOrders} />
       </div>
     </div>
   );

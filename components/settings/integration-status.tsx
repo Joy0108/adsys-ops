@@ -1,16 +1,8 @@
 import * as React from "react";
-import {
-  Database,
-  KeyRound,
-  Sparkles,
-  Slack,
-  CheckCircle2,
-  CircleDashed,
-  Circle,
-} from "lucide-react";
+import { Database, KeyRound, ServerOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type Tone = "live" | "default" | "off";
+type Tone = "live" | "local";
 
 export type IntegrationRow = {
   key: string;
@@ -22,139 +14,104 @@ export type IntegrationRow = {
 };
 
 const TONE_DOT: Record<Tone, string> = {
+  // green = live/cloud, amber = local/dev
   live: "bg-success",
-  default: "bg-warning",
-  off: "bg-muted-foreground/40",
+  local: "bg-warning",
 };
 
 const TONE_TEXT: Record<Tone, string> = {
   live: "text-success",
-  default: "text-warning",
-  off: "text-muted-foreground",
-};
-
-const TONE_ICON: Record<Tone, React.ReactNode> = {
-  live: <CheckCircle2 className="h-3.5 w-3.5" />,
-  default: <CircleDashed className="h-3.5 w-3.5" />,
-  off: <Circle className="h-3.5 w-3.5" />,
+  local: "text-warning",
 };
 
 export type IntegrationEnv = {
+  /** "cloud" | "supabase" (live) or "local" (PGlite). */
   dbMode: string;
+  /** "supabase" (live) or "dev" (switcher). */
   authMode: string;
-  aiProvider: string;
-  slackConfigured: boolean;
-  geminiConfigured: boolean;
 };
 
 function buildRows(env: IntegrationEnv): IntegrationRow[] {
-  const { dbMode, authMode, aiProvider, slackConfigured, geminiConfigured } = env;
+  const { dbMode, authMode } = env;
 
-  // Database
+  // Database — green when running on hosted Supabase, amber on embedded PGlite.
   const isCloud = dbMode === "cloud" || dbMode === "supabase";
   const dbRow: IntegrationRow = {
     key: "database",
     label: "Database",
     icon: <Database className="h-4 w-4" />,
     status: isCloud ? "Supabase cloud" : "Local PGlite",
-    tone: isCloud ? "live" : "default",
+    tone: isCloud ? "live" : "local",
     hint: isCloud
-      ? "Connected to a hosted Postgres. Data persists across deploys."
-      : "Running on an embedded PGlite store. Set DATABASE_URL (and APP_DB_MODE=cloud) in .env.local to use Supabase.",
+      ? "Connected to hosted Postgres — data persists across deploys."
+      : "Running on an embedded PGlite store. Set DATABASE_URL (and APP_DB_MODE=cloud) in .env.local to switch to Supabase cloud.",
   };
 
-  // Auth
+  // Auth — green on Supabase Auth, amber on the dev identity switcher.
   const isSupabaseAuth = authMode === "supabase";
   const authRow: IntegrationRow = {
     key: "auth",
     label: "Authentication",
     icon: <KeyRound className="h-4 w-4" />,
     status: isSupabaseAuth ? "Supabase Auth" : "Dev switcher",
-    tone: isSupabaseAuth ? "live" : "default",
+    tone: isSupabaseAuth ? "live" : "local",
     hint: isSupabaseAuth
       ? "Sessions resolve from the signed-in Supabase user."
-      : "Anyone can switch identity from the topbar. Set AUTH_MODE=supabase in .env.local to require sign-in.",
+      : "Identity is chosen from the topbar switcher — handy for testing roles. Set AUTH_MODE=supabase in .env.local to require sign-in.",
   };
 
-  // AI provider
-  const provider = aiProvider.toLowerCase();
-  const isLLM = provider === "gemini" || provider === "claude";
-  const providerLabel =
-    provider === "gemini"
-      ? "Gemini"
-      : provider === "claude"
-        ? "Claude"
-        : "Rules (offline)";
-  let aiTone: Tone = "default";
-  if (provider === "gemini") aiTone = geminiConfigured ? "live" : "off";
-  else if (provider === "claude") aiTone = "live";
-  const aiRow: IntegrationRow = {
-    key: "ai",
-    label: "AI provider",
-    icon: <Sparkles className="h-4 w-4" />,
-    status: providerLabel,
-    tone: aiTone,
-    hint:
-      provider === "gemini"
-        ? geminiConfigured
-          ? "Gemini parses Slack messages into structured ops events."
-          : "AI_PROVIDER=gemini is set but GEMINI_API_KEY is missing. Add it to .env.local to enable LLM parsing."
-        : isLLM
-          ? "LLM parsing is active for Slack-to-ops events."
-          : "Deterministic rules handle Slack parsing — no API key needed. Set AI_PROVIDER=gemini + GEMINI_API_KEY for richer parsing.",
-  };
-
-  // Slack
-  const slackRow: IntegrationRow = {
-    key: "slack",
-    label: "Slack",
-    icon: <Slack className="h-4 w-4" />,
-    status: slackConfigured ? "Connected" : "Not connected",
-    tone: slackConfigured ? "live" : "off",
-    hint: slackConfigured
-      ? "The bot listens on the 4 ops channels and drafts events from messages."
-      : "Manual entry still works fully. Set SLACK_BOT_TOKEN in .env.local to ingest real Slack messages.",
-  };
-
-  return [dbRow, authRow, aiRow, slackRow];
+  return [dbRow, authRow];
 }
 
 export function IntegrationStatus({ env }: { env: IntegrationEnv }) {
   const rows = buildRows(env);
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {rows.map((row) => (
-        <div
-          key={row.key}
-          className="flex items-start gap-3 rounded-xl border bg-card/40 p-4"
-        >
-          <div className="mt-0.5 text-muted-foreground">{row.icon}</div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{row.label}</span>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 text-xs font-medium",
-                  TONE_TEXT[row.tone],
-                )}
-              >
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {rows.map((row) => (
+          <div
+            key={row.key}
+            className="flex items-start gap-3 rounded-xl border bg-card/40 p-4"
+          >
+            <div className="mt-0.5 text-muted-foreground">{row.icon}</div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">{row.label}</span>
                 <span
                   className={cn(
-                    "h-2 w-2 rounded-full",
-                    TONE_DOT[row.tone],
-                    row.tone === "live" && "animate-pulse",
+                    "inline-flex items-center gap-1.5 text-xs font-medium",
+                    TONE_TEXT[row.tone],
                   )}
-                />
-                {row.status}
-              </span>
+                >
+                  <span
+                    className={cn(
+                      "h-2 w-2 rounded-full",
+                      TONE_DOT[row.tone],
+                      row.tone === "live" && "animate-pulse",
+                    )}
+                  />
+                  {row.status}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                {row.hint}
+              </p>
             </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-              {row.hint}
-            </p>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
+
+      <div className="flex items-start gap-2 rounded-lg border bg-muted/40 p-3 text-muted-foreground">
+        <ServerOff className="mt-0.5 h-4 w-4 shrink-0" />
+        <p className="text-xs leading-relaxed">
+          <span className="font-medium text-foreground">
+            Self-contained — no Slack or external AI required.
+          </span>{" "}
+          All operations happen in-app: every task, request, order and stock
+          movement is entered and tracked right here.
+        </p>
+      </div>
     </div>
   );
 }

@@ -1,14 +1,12 @@
 import Link from "next/link";
+import { ArrowUpRight, CheckCircle2, Lightbulb } from "lucide-react";
 import {
-  AlertTriangle,
-  ArrowUpRight,
-  Boxes,
-  CheckCircle2,
-  Clock,
-  ShoppingCart,
-  Sparkles,
-} from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/utils";
 import type { Insight } from "@/lib/domain/dashboard";
@@ -19,29 +17,24 @@ const SEVERITY_DOT: Record<Insight["severity"], string> = {
   low: "bg-muted-foreground/50",
 };
 
-const KIND_ICON: Record<Insight["kind"], React.ReactNode> = {
-  delay: <Clock className="h-4 w-4" />,
-  inventory: <Boxes className="h-4 w-4" />,
-  approval: <AlertTriangle className="h-4 w-4" />,
-  procurement: <ShoppingCart className="h-4 w-4" />,
-};
-
 export function InsightsPanel({ insights }: { insights: Insight[] }) {
   return (
     <Card className="h-full">
       <CardHeader className="pb-3">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-primary" />
-          <CardTitle className="text-base">AI insights</CardTitle>
+          <Lightbulb className="h-4 w-4 text-primary" />
+          <CardTitle className="text-base">Insights</CardTitle>
         </div>
-        <CardDescription>Risks and signals worth your attention right now.</CardDescription>
+        <CardDescription>
+          Risks and signals worth your attention right now.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {insights.length === 0 ? (
           <EmptyState
             icon={<CheckCircle2 className="h-6 w-6 text-success" />}
             title="All clear"
-            description="No risks detected across tasks, inventory, approvals, or procurement."
+            description="No risks detected across tasks, procurement, or inventory."
           />
         ) : (
           <ul className="flex flex-col divide-y">
@@ -60,10 +53,9 @@ export function InsightsPanel({ insights }: { insights: Insight[] }) {
                     />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-muted-foreground">{KIND_ICON[ins.kind]}</span>
-                      <span className="truncate text-sm font-medium">{ins.title}</span>
-                    </div>
+                    <span className="block truncate text-sm font-medium capitalize">
+                      {ins.title}
+                    </span>
                     <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                       {ins.detail}
                     </p>

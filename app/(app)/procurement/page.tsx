@@ -4,19 +4,19 @@ import { PageHeader } from "@/components/shell/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import {
   listPurchaseRequests,
-  listPurchaseOrders,
+  listOrders,
   listVendors,
-  listItemsMaster,
   procurementStats,
 } from "@/lib/domain/procurement";
 import { listDepartments } from "@/lib/domain/lookups";
+import { listInventoryOptions, listCategories } from "@/lib/domain/inventory";
+import { attachmentCounts } from "@/lib/domain/attachments";
 import { formatINR } from "@/lib/utils";
 import { ProcurementTabs } from "@/components/procurement/procurement-tabs";
-import { RequestCreateDialog } from "@/components/procurement/request-create-dialog";
 
 export const dynamic = "force-dynamic";
 
-const VALID_TABS = new Set(["requests", "orders", "vendors", "items"]);
+const VALID_TABS = new Set(["requests", "orders", "vendors"]);
 
 export default async function ProcurementPage({
   searchParams,
@@ -25,28 +25,44 @@ export default async function ProcurementPage({
 }) {
   const sp = await searchParams;
   const rawTab = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
-  const tab = rawTab && VALID_TABS.has(rawTab) ? rawTab : "requests";
   const newParam = Array.isArray(sp.new) ? sp.new[0] : sp.new;
-  const autoOpen = newParam === "request";
 
-  const [requests, orders, vendors, items, proc, departments] =
-    await Promise.all([
-      listPurchaseRequests(),
-      listPurchaseOrders(),
-      listVendors(),
-      listItemsMaster(),
-      procurementStats(),
-      listDepartments(),
-    ]);
+  let tab = rawTab && VALID_TABS.has(rawTab) ? rawTab : "requests";
+  // If auto-opening a particular create flow, switch to the relevant tab.
+  if (newParam === "order") tab = "orders";
+  if (newParam === "request") tab = "requests";
+
+  const [
+    requests,
+    orders,
+    vendors,
+    proc,
+    departments,
+    inventoryOptions,
+    categories,
+  ] = await Promise.all([
+    listPurchaseRequests(),
+    listOrders(),
+    listVendors(),
+    procurementStats(),
+    listDepartments(),
+    listInventoryOptions(),
+    listCategories(),
+  ]);
+
+  const requestIds = requests.map((r) => r.id);
+  const countsMap = await attachmentCounts("purchase_request", requestIds);
+  const attachmentCountsObj: Record<string, number> = {};
+  for (const [id, n] of countsMap.entries()) attachmentCountsObj[id] = n;
 
   const deptOptions = departments.map((d) => ({ id: d.id, name: d.name }));
+  const vendorOptions = vendors.map((v) => ({ id: v.id, name: v.name }));
 
   return (
     <div>
       <PageHeader
         title="Procurement"
-        description="Request → Review → Approval → PO → Delivery"
-        actions={<RequestCreateDialog departments={deptOptions} />}
+        description="Request → Review → Order → Delivery"
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -58,16 +74,16 @@ export default async function ProcurementPage({
           tone="warning"
         />
         <StatCard
-          label="Active POs"
-          value={proc.activePOs}
-          hint={`${proc.totalPOs} purchase orders`}
+          label="Active orders"
+          value={proc.activeOrders}
+          hint={`${proc.totalOrders} purchase orders`}
           icon={<Boxes className="h-4 w-4" />}
           tone="info"
         />
         <StatCard
           label="Delivered"
           value={proc.delivered}
-          hint="completed deliveries"
+          hint="pushed to inventory"
           icon={<PackageCheck className="h-4 w-4" />}
           tone="success"
         />
@@ -84,29 +100,15 @@ export default async function ProcurementPage({
         requests={requests}
         orders={orders}
         vendors={vendors}
-        items={items}
         departments={deptOptions}
+        vendorOptions={vendorOptions}
+        inventoryOptions={inventoryOptions}
+        categories={categories}
+        attachmentCounts={attachmentCountsObj}
         defaultTab={tab}
+        autoOpenRequest={newParam === "request"}
+        autoOpenOrder={newParam === "order"}
       />
-
-      {autoOpen && (
-        <AutoOpenRequestDialog departments={deptOptions} />
-      )}
     </div>
-  );
-}
-
-function AutoOpenRequestDialog({
-  departments,
-}: {
-  departments: { id: string; name: string }[];
-}) {
-  // Renders an already-open dialog when ?new=request is present.
-  return (
-    <RequestCreateDialog
-      departments={departments}
-      defaultOpen
-      trigger={<span className="hidden" aria-hidden />}
-    />
   );
 }

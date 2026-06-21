@@ -31,7 +31,7 @@ export default async function TasksPage({
     <div>
       <PageHeader
         title="Tasks"
-        description="Work items across departments — Slack and manual"
+        description="Work items across departments"
         actions={
           <TaskCreateDialog
             departments={departments}
