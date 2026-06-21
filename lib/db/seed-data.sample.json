@@ -1,0 +1,75 @@
+{
+  "departments": [
+    { "name": "Operations", "color": "#3b82f6" },
+    { "name": "Lab", "color": "#14b8a6" },
+    { "name": "Procurement", "color": "#f59e0b" },
+    { "name": "R&D", "color": "#8b5cf6" },
+    { "name": "Quality", "color": "#6366f1" },
+    { "name": "Finance", "color": "#10b981" }
+  ],
+  "users": [
+    { "key": "admin", "name": "Demo Admin", "email": "admin@example.com", "role": "admin", "dept": null },
+    { "key": "alex", "name": "Alex Morgan", "email": "alex@example.com", "role": "manager", "dept": "Operations" },
+    { "key": "sam", "name": "Sam Lee", "email": "sam@example.com", "role": "finance", "dept": "Finance" },
+    { "key": "jordan", "name": "Jordan Patel", "email": "jordan@example.com", "role": "procurement", "dept": "Procurement" },
+    { "key": "riya", "name": "Riya Shah", "email": "riya@example.com", "role": "inventory", "dept": "Lab" },
+    { "key": "chris", "name": "Chris Doe", "email": "chris@example.com", "role": "member", "dept": "R&D" },
+    { "key": "pat", "name": "Pat Kim", "email": "pat@example.com", "role": "inventory", "dept": "Lab" }
+  ],
+  "workItems": [
+    { "title": "Prepare quality documentation pack", "ownerText": "Alex Morgan", "ownerKey": "alex", "department": "Quality", "priority": "medium", "status": "in_progress", "dueDate": "2026-06-30", "notes": "Draft 4 of 8 sections done" },
+    { "title": "Verify lab reagent stock", "ownerText": "Riya Shah", "ownerKey": "riya", "department": "Lab", "priority": "high", "status": "todo", "dueDate": null, "notes": null },
+    { "title": "Vendor onboarding for new supplier", "ownerText": "Jordan Patel", "ownerKey": "jordan", "department": "Procurement", "priority": "medium", "status": "waiting", "dueDate": "2026-06-25", "notes": "Awaiting quotation" },
+    { "title": "Cleanroom checklist update", "ownerText": "Pat Kim", "ownerKey": "pat", "department": "Lab", "priority": "low", "status": "todo", "dueDate": null, "notes": null },
+    { "title": "Finalize product brochure", "ownerText": "Alex Morgan", "ownerKey": "alex", "department": "Operations", "priority": "medium", "status": "in_progress", "dueDate": null, "notes": "Review needed" },
+    { "title": "Equipment calibration log", "ownerText": "Riya Shah", "ownerKey": "riya", "department": "Lab", "priority": "medium", "status": "todo", "dueDate": "2026-06-12", "notes": "Overdue" },
+    { "title": "Injection moulding design research", "ownerText": "Chris Doe", "ownerKey": "chris", "department": "R&D", "priority": "medium", "status": "todo", "dueDate": null, "notes": null },
+    { "title": "Test batch analysis", "ownerText": "Chris Doe", "ownerKey": "chris", "department": "R&D", "priority": "high", "status": "delayed", "dueDate": "2026-06-05", "notes": "Blocked on sample delivery" },
+    { "title": "Process monthly payroll", "ownerText": "Sam Lee", "ownerKey": "sam", "department": "Finance", "priority": "high", "status": "todo", "dueDate": null, "notes": null },
+    { "title": "Expected vs actual expense reconciliation", "ownerText": "Sam Lee", "ownerKey": "sam", "department": "Finance", "priority": "medium", "status": "todo", "dueDate": null, "notes": null },
+    { "title": "Set up new storage rack", "ownerText": "Unassigned", "ownerKey": null, "department": "Operations", "priority": "low", "status": "todo", "dueDate": null, "notes": null },
+    { "title": "Audit document numbering", "ownerText": "Pat Kim", "ownerKey": "pat", "department": "Quality", "priority": "medium", "status": "in_progress", "dueDate": null, "notes": null }
+  ],
+  "vendors": [
+    { "name": "Northwind Supplies", "contactPerson": "Dana R.", "phone": "+91-90000-00001", "email": "sales@northwind.example", "city": "Pune", "defaultPaymentTerms": "100% Advance", "leadTimeDays": 3, "notes": "General consumables" },
+    { "name": "Globex Instruments", "contactPerson": "Lee K.", "phone": "+91-90000-00002", "email": "info@globex.example", "city": "Bengaluru", "defaultPaymentTerms": "Net 15", "leadTimeDays": 7, "notes": null },
+    { "name": "Acme Labware", "contactPerson": null, "phone": null, "email": "hello@acmelab.example", "city": "Mumbai", "defaultPaymentTerms": "Net 30", "leadTimeDays": 5, "notes": null },
+    { "name": "Initech Reagents", "contactPerson": "Priya M.", "phone": "+91-90000-00004", "email": "orders@initech.example", "city": "Delhi", "defaultPaymentTerms": "100% Advance", "leadTimeDays": 4, "notes": "Chemicals" },
+    { "name": "Umbrella Diagnostics", "contactPerson": null, "phone": null, "email": null, "city": "Hyderabad", "defaultPaymentTerms": "Net 15", "leadTimeDays": 6, "notes": null },
+    { "name": "Stark Components", "contactPerson": "Tony S.", "phone": "+91-90000-00006", "email": "parts@stark.example", "city": "Chennai", "defaultPaymentTerms": "Net 30", "leadTimeDays": 10, "notes": "Hardware" }
+  ],
+  "itemsMaster": [
+    { "sku": "SAMPLE/RM/001", "name": "Reagent A", "category": "Lab", "unit": "500 ml", "stdPrice": 750, "preferredVendor": "Initech Reagents", "specs": "Sample spec" },
+    { "sku": "SAMPLE/RM/002", "name": "Reagent B", "category": "Lab", "unit": "25 gm", "stdPrice": 520, "preferredVendor": "Initech Reagents", "specs": null },
+    { "sku": "SAMPLE/KIT/003", "name": "Test Strip Pack", "category": "Test Kit", "unit": "Pack", "stdPrice": 1200, "preferredVendor": "Acme Labware", "specs": null },
+    { "sku": "SAMPLE/KIT/004", "name": "Sample Vials", "category": "Test Kit", "unit": "1000 pcs/pack", "stdPrice": 2.15, "preferredVendor": "Northwind Supplies", "specs": null },
+    { "sku": "SAMPLE/MISC/005", "name": "Nitrile Gloves", "category": "Lab Component", "unit": "Pack", "stdPrice": 320, "preferredVendor": "Northwind Supplies", "specs": null },
+    { "sku": "SAMPLE/MISC/006", "name": "Glass Beaker 100ml", "category": "Lab Component", "unit": "Each", "stdPrice": 95, "preferredVendor": "Acme Labware", "specs": null },
+    { "sku": "SAMPLE/HW/007", "name": "Acrylic Sheet 2x1", "category": "Hardware", "unit": "Sheet", "stdPrice": 4000, "preferredVendor": "Stark Components", "specs": null },
+    { "sku": "SAMPLE/HW/008", "name": "Label Tape 12mm", "category": "Hardware", "unit": "Roll", "stdPrice": 399, "preferredVendor": "Stark Components", "specs": null }
+  ],
+  "purchaseOrders": [
+    { "zohoPoId": "PO-0001", "itemText": "Label Tape 12mm", "qty": 5, "unit": "Roll", "vendorName": "Stark Components", "poDate": "2026-06-08", "unitCost": 399, "totalValue": 1995, "paymentTerms": "Net 30", "pocText": "Jordan Patel", "leadTimeDays": 2, "expDelivery": "2026-06-10", "deliveredOn": "2026-06-10", "status": "delivered" },
+    { "zohoPoId": "PO-0002", "itemText": "Reagent A", "qty": 4, "unit": "500 ml", "vendorName": "Initech Reagents", "poDate": "2026-06-09", "unitCost": 750, "totalValue": 3000, "paymentTerms": "100% Advance", "pocText": "Riya Shah", "leadTimeDays": 4, "expDelivery": "2026-06-13", "deliveredOn": null, "status": "ordered" },
+    { "zohoPoId": "PO-0003", "itemText": "Nitrile Gloves", "qty": 10, "unit": "Pack", "vendorName": "Northwind Supplies", "poDate": "2026-06-06", "unitCost": 320, "totalValue": 3200, "paymentTerms": "100% Advance", "pocText": "Jordan Patel", "leadTimeDays": 3, "expDelivery": "2026-06-09", "deliveredOn": "2026-06-09", "status": "delivered" },
+    { "zohoPoId": "PO-0004", "itemText": "Test Strip Pack", "qty": 8, "unit": "Pack", "vendorName": "Acme Labware", "poDate": "2026-06-03", "unitCost": 1200, "totalValue": 9600, "paymentTerms": "Net 30", "pocText": "Riya Shah", "leadTimeDays": 5, "expDelivery": "2026-06-08", "deliveredOn": "2026-06-08", "status": "delivered" },
+    { "zohoPoId": "PO-0005", "itemText": "Acrylic Sheet 2x1", "qty": 3, "unit": "Sheet", "vendorName": "Stark Components", "poDate": "2026-06-12", "unitCost": 4000, "totalValue": 12000, "paymentTerms": "Net 30", "pocText": "Chris Doe", "leadTimeDays": 10, "expDelivery": "2026-06-22", "deliveredOn": null, "status": "ordered" },
+    { "zohoPoId": "PO-0006", "itemText": "Glass Beaker 100ml", "qty": 12, "unit": "Each", "vendorName": "Acme Labware", "poDate": "2026-06-14", "unitCost": 95, "totalValue": 1140, "paymentTerms": "Net 15", "pocText": "Pat Kim", "leadTimeDays": 5, "expDelivery": "2026-06-19", "deliveredOn": null, "status": "draft" }
+  ],
+  "purchaseRequests": [
+    { "itemText": "Sample Vials", "qty": 5000, "unit": "pcs", "purpose": "Production batch", "department": "Lab", "requestedByKey": "riya", "urgency": "high", "status": "requested" },
+    { "itemText": "Reagent B", "qty": 2, "unit": "25 gm", "purpose": "Reagent restock", "department": "Lab", "requestedByKey": "riya", "urgency": "high", "status": "approved" },
+    { "itemText": "Label Tape 12mm", "qty": 10, "unit": "Roll", "purpose": "Labelling", "department": "Operations", "requestedByKey": "alex", "urgency": "normal", "status": "in_review" },
+    { "itemText": "Nitrile Gloves", "qty": 20, "unit": "Pack", "purpose": "Lab supplies", "department": "Lab", "requestedByKey": "pat", "urgency": "normal", "status": "requested" }
+  ],
+  "inventoryItems": [
+    { "name": "Reagent A", "sku": "SAMPLE/RM/001", "category": "Lab", "location": "Rack 1", "unit": null, "packSize": "500 ml", "onHand": 1, "expiryDate": "2027-03-31", "baseStock": 1, "reorderLevel": 1 },
+    { "name": "Reagent B", "sku": "SAMPLE/RM/002", "category": "Lab", "location": "Rack 1", "unit": null, "packSize": "25 gm", "onHand": 2, "expiryDate": "2026-09-15", "baseStock": 2, "reorderLevel": 1 },
+    { "name": "Test Strip Pack", "sku": "SAMPLE/KIT/003", "category": "Test Kit", "location": "Rack 2", "unit": null, "packSize": "Pack", "onHand": 0, "expiryDate": "2026-07-20", "baseStock": 4, "reorderLevel": 1 },
+    { "name": "Sample Vials", "sku": "SAMPLE/KIT/004", "category": "Test Kit", "location": "Rack 2", "unit": "pcs", "packSize": "1000 pcs/pack", "onHand": 3, "expiryDate": null, "baseStock": 3, "reorderLevel": 1 },
+    { "name": "Nitrile Gloves", "sku": "SAMPLE/MISC/005", "category": "Lab Component", "location": "Rack 3", "unit": null, "packSize": "Pack", "onHand": 2, "expiryDate": null, "baseStock": 2, "reorderLevel": 1 },
+    { "name": "Glass Beaker 100ml", "sku": "SAMPLE/MISC/006", "category": "Lab Component", "location": "Rack 3", "unit": null, "packSize": "Each", "onHand": 5, "expiryDate": null, "baseStock": 5, "reorderLevel": 1 },
+    { "name": "Acrylic Sheet 2x1", "sku": "SAMPLE/HW/007", "category": "Hardware", "location": "Rack 4", "unit": null, "packSize": "Sheet", "onHand": 1, "expiryDate": null, "baseStock": 1, "reorderLevel": 1 },
+    { "name": "Ethanol", "sku": "SAMPLE/MISC/009", "category": "Lab", "location": "Rack 1", "unit": null, "packSize": "500 ml", "onHand": 1, "expiryDate": "2026-08-10", "baseStock": 1, "reorderLevel": 1 }
+  ]
+}
