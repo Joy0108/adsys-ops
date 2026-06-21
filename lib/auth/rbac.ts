@@ -14,6 +14,8 @@ export type Resource =
   | "tasks"
   | "procurement"
   | "inventory"
+  | "vendors"
+  | "finance"
   | "dashboard"
   | "insights"
   | "settings";
@@ -25,23 +27,24 @@ const ROLE_PERMS: Record<Role, string[]> = {
   admin: ["*"],
   manager: [
     "tasks:*", "procurement:view", "procurement:create", "procurement:edit",
-    "inventory:view", "dashboard:view", "insights:view",
+    "inventory:view", "vendors:view", "vendors:create", "vendors:edit",
+    "finance:view", "dashboard:view", "insights:view",
   ],
   procurement: [
     "tasks:view", "tasks:create", "procurement:*", "inventory:view",
-    "inventory:edit", "dashboard:view", "insights:view",
+    "inventory:edit", "vendors:*", "finance:view", "dashboard:view", "insights:view",
   ],
   inventory: [
     "tasks:view", "tasks:create", "inventory:*", "procurement:view",
-    "procurement:create", "dashboard:view", "insights:view",
+    "procurement:create", "vendors:view", "dashboard:view", "insights:view",
   ],
   finance: [
-    "tasks:view", "procurement:view", "inventory:view",
-    "dashboard:view", "insights:view",
+    "tasks:view", "procurement:view", "inventory:view", "vendors:view",
+    "finance:*", "dashboard:view", "insights:view",
   ],
   member: [
     "tasks:view", "tasks:create", "tasks:edit", "inventory:view",
-    "procurement:create", "dashboard:view", "insights:view",
+    "procurement:create", "vendors:view", "dashboard:view", "insights:view",
   ],
 };
 

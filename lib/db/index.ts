@@ -2,6 +2,7 @@ import "server-only";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { drizzle as drizzlePg } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
+import { PGLITE_DIR } from "./pglite-dir";
 
 // ----------------------------------------------------------------------------
 // Dual driver: local dev uses embedded PGlite (no account/Docker needed),
@@ -18,7 +19,7 @@ export const DB_MODE =
   (process.env.APP_DB_MODE as "local" | "cloud" | undefined) ??
   (process.env.DATABASE_URL ? "cloud" : "local");
 
-export const PGLITE_DIR = process.env.PGLITE_DIR ?? `${process.cwd()}/.pgdata`;
+export { PGLITE_DIR };
 
 type DrizzleDb =
   | ReturnType<typeof drizzlePglite<typeof schema>>

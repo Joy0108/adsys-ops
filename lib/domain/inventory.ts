@@ -1,18 +1,26 @@
 import "server-only";
 import { and, desc, eq, ilike } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { inventoryAlerts, inventoryItems, stockMovements } from "@/lib/db/schema";
+import { departments, inventoryAlerts, inventoryItems, stockMovements } from "@/lib/db/schema";
 import { expiryTier } from "@/lib/utils";
 import { writeAudit } from "./audit";
 
-export async function listInventory(filters?: { category?: string; q?: string; lowOnly?: boolean }) {
+export async function listInventory(filters?: { category?: string; departmentId?: string; q?: string; lowOnly?: boolean }) {
   const db = await getDb();
   const where = [];
   if (filters?.category) where.push(eq(inventoryItems.category, filters.category));
+  if (filters?.departmentId) where.push(eq(inventoryItems.departmentId, filters.departmentId));
   if (filters?.q) where.push(ilike(inventoryItems.name, `%${filters.q}%`));
   const rows = await db
-    .select()
+    .select({
+      id: inventoryItems.id, sku: inventoryItems.sku, name: inventoryItems.name,
+      category: inventoryItems.category, departmentId: inventoryItems.departmentId,
+      departmentName: departments.name, location: inventoryItems.location, unit: inventoryItems.unit,
+      packSize: inventoryItems.packSize, baseStock: inventoryItems.baseStock, onHand: inventoryItems.onHand,
+      reorderLevel: inventoryItems.reorderLevel, expiryDate: inventoryItems.expiryDate, createdAt: inventoryItems.createdAt,
+    })
     .from(inventoryItems)
+    .leftJoin(departments, eq(inventoryItems.departmentId, departments.id))
     .where(where.length ? and(...where) : undefined)
     .orderBy(inventoryItems.category, inventoryItems.name);
 
@@ -58,6 +66,7 @@ export type CreateInventoryInput = {
   name: string;
   sku?: string | null;
   category?: string | null;
+  departmentId?: string | null;
   location?: string | null;
   unit?: string | null;
   packSize?: string | null;
@@ -72,6 +81,7 @@ export async function createInventoryItem(input: CreateInventoryInput, actorId?:
     .insert(inventoryItems)
     .values({
       name: input.name, sku: input.sku ?? undefined, category: input.category ?? undefined,
+      departmentId: input.departmentId ?? undefined,
       location: input.location ?? undefined, unit: input.unit ?? undefined, packSize: input.packSize ?? undefined,
       onHand: input.onHand ?? 0, baseStock: input.onHand ?? 0,
       reorderLevel: input.reorderLevel ?? undefined, expiryDate: input.expiryDate ?? undefined,
@@ -90,6 +100,7 @@ export async function updateInventoryItem(id: string, patch: Partial<CreateInven
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.sku !== undefined ? { sku: patch.sku ?? null } : {}),
       ...(patch.category !== undefined ? { category: patch.category ?? null } : {}),
+      ...(patch.departmentId !== undefined ? { departmentId: patch.departmentId ?? null } : {}),
       ...(patch.location !== undefined ? { location: patch.location ?? null } : {}),
       ...(patch.unit !== undefined ? { unit: patch.unit ?? null } : {}),
       ...(patch.packSize !== undefined ? { packSize: patch.packSize ?? null } : {}),

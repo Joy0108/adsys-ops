@@ -13,7 +13,7 @@ import {
 function revalidate() {
   revalidatePath("/inventory");
   revalidatePath("/dashboard");
-  revalidatePath("/insights");
+  revalidatePath("/finance");
 }
 
 export async function logWithdrawalAction(input: {
@@ -58,6 +58,7 @@ export async function createItemAction(input: CreateInventoryInput) {
       name: input.name.trim(),
       sku: input.sku?.trim() || null,
       category: input.category?.trim() || null,
+      departmentId: input.departmentId ?? null,
       location: input.location?.trim() || null,
       unit: input.unit?.trim() || null,
       packSize: input.packSize?.trim() || null,

@@ -6,17 +6,29 @@ import {
   createPurchaseRequest,
   updatePurchaseRequestStatus,
   createOrder,
+  updateOrder,
   updateOrderStatus,
   deleteOrder,
-  createVendor,
+  addOrderPayment,
+  deleteOrderPayment,
+  listOrderPayments,
   type CreateOrderInput,
-  type CreateVendorInput,
 } from "@/lib/domain/procurement";
 import {
   addAttachment,
   listAttachments,
   deleteAttachment,
 } from "@/lib/domain/attachments";
+
+/** Routes touched by any order/payment mutation. */
+function revalidateOrderRoutes() {
+  revalidatePath("/procurement");
+  revalidatePath("/inventory");
+  revalidatePath("/dashboard");
+  revalidatePath("/finance");
+  revalidatePath("/vendors");
+  revalidatePath("/insights");
+}
 
 // ------------------------------------------------------------ requests
 export type CreateRequestInput = {
@@ -66,37 +78,56 @@ export async function advanceRequestAction(id: string, status: string) {
 }
 
 // ------------------------------------------------------------ orders
-export async function createOrderAction(input: CreateOrderInput) {
-  const u = await getCurrentUser();
+function validateOrderInput(input: Pick<CreateOrderInput, "items">) {
   if (!input.items || input.items.length === 0) {
-    return { ok: false as const, error: "Add at least one line item." };
+    return "Add at least one line item.";
   }
   for (const it of input.items) {
-    if (!it.itemName?.trim()) {
-      return { ok: false as const, error: "Every line needs an item name." };
-    }
-    if (!it.qty || it.qty <= 0) {
-      return { ok: false as const, error: "Every line needs a quantity." };
-    }
+    if (!it.itemName?.trim()) return "Every line needs an item name.";
+    if (!it.qty || it.qty <= 0) return "Every line needs a quantity.";
   }
+  return null;
+}
+
+export async function createOrderAction(input: CreateOrderInput) {
+  const u = await getCurrentUser();
+  const err = validateOrderInput(input);
+  if (err) return { ok: false as const, error: err };
 
   const order = await createOrder(input, u?.id);
 
-  revalidatePath("/procurement");
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
-  revalidatePath("/insights");
+  revalidateOrderRoutes();
   return { ok: true as const, order };
+}
+
+export async function updateOrderAction(
+  id: string,
+  input: Partial<CreateOrderInput>,
+) {
+  const u = await getCurrentUser();
+  // Only validate line items when they are being replaced.
+  if (input.items) {
+    const err = validateOrderInput({ items: input.items });
+    if (err) return { ok: false as const, error: err };
+  }
+
+  try {
+    const order = await updateOrder(id, input, u?.id);
+    revalidateOrderRoutes();
+    return { ok: true as const, order };
+  } catch (e) {
+    return {
+      ok: false as const,
+      error: e instanceof Error ? e.message : "Could not update order.",
+    };
+  }
 }
 
 export async function updateOrderStatusAction(id: string, status: string) {
   const u = await getCurrentUser();
   const row = await updateOrderStatus(id, status, u?.id);
 
-  revalidatePath("/procurement");
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
-  revalidatePath("/insights");
+  revalidateOrderRoutes();
   return { ok: true as const, order: row };
 }
 
@@ -104,38 +135,54 @@ export async function deleteOrderAction(id: string) {
   const u = await getCurrentUser();
   await deleteOrder(id, u?.id);
 
-  revalidatePath("/procurement");
-  revalidatePath("/inventory");
-  revalidatePath("/dashboard");
-  revalidatePath("/insights");
+  revalidateOrderRoutes();
   return { ok: true as const };
 }
 
-// ------------------------------------------------------------ vendors
-export async function createVendorAction(input: CreateVendorInput) {
+// ------------------------------------------------------------ payments
+export async function addOrderPaymentAction(input: {
+  orderId: string;
+  paidOn: string;
+  amount: number;
+  note?: string | null;
+}) {
   const u = await getCurrentUser();
-  if (!input.name?.trim()) {
-    return { ok: false as const, error: "Vendor name is required." };
+  if (!input.paidOn) {
+    return { ok: false as const, error: "Pick a payment date." };
   }
+  if (!(input.amount > 0) || Number.isNaN(input.amount)) {
+    return { ok: false as const, error: "Payment amount must be positive." };
+  }
+  try {
+    const payment = await addOrderPayment(
+      {
+        orderId: input.orderId,
+        paidOn: input.paidOn,
+        amount: input.amount,
+        note: input.note?.trim() || null,
+      },
+      u?.id,
+    );
+    revalidateOrderRoutes();
+    return { ok: true as const, payment };
+  } catch (e) {
+    return {
+      ok: false as const,
+      error: e instanceof Error ? e.message : "Could not record payment.",
+    };
+  }
+}
 
-  const row = await createVendor(
-    {
-      name: input.name.trim(),
-      contactPerson: input.contactPerson?.trim() || null,
-      phone: input.phone?.trim() || null,
-      email: input.email?.trim() || null,
-      city: input.city?.trim() || null,
-      defaultPaymentTerms: input.defaultPaymentTerms?.trim() || null,
-      leadTimeDays: input.leadTimeDays ?? null,
-      notes: input.notes?.trim() || null,
-    },
-    u?.id,
-  );
+export async function deleteOrderPaymentAction(id: string) {
+  const u = await getCurrentUser();
+  await deleteOrderPayment(id, u?.id);
+  revalidateOrderRoutes();
+  return { ok: true as const };
+}
 
-  revalidatePath("/procurement");
-  revalidatePath("/dashboard");
-  revalidatePath("/insights");
-  return { ok: true as const, vendor: row };
+export async function listOrderPaymentsAction(orderId: string) {
+  const rows = await listOrderPayments(orderId);
+  return { ok: true as const, payments: rows };
 }
 
 // ------------------------------------------------------------ attachments

@@ -45,8 +45,8 @@ export function Sidebar({ items }: { items: NavItem[] }) {
 
       <div className="px-4 py-4 text-[11px] text-muted-foreground">
         <div className="rounded-lg border bg-background/50 p-3">
-          <div className="font-medium text-foreground">Slack-driven</div>
-          Post in Slack → it shows up here. Manual entry always available.
+          <div className="font-medium text-foreground">Adsys Ops</div>
+          One connected command center — tasks, procurement, inventory & finance.
         </div>
       </div>
     </aside>

@@ -5,6 +5,7 @@ import {
   inventoryStats,
   listInventoryOptions,
 } from "@/lib/domain/inventory";
+import { listDepartments } from "@/lib/domain/lookups";
 import { PageHeader } from "@/components/shell/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { Button } from "@/components/ui/button";
@@ -33,18 +34,30 @@ export default async function InventoryPage({
 
   const tab = pick(sp.tab) === "alerts" ? "alerts" : "items";
   const category = pick(sp.category);
+  const department = pick(sp.department);
   const q = pick(sp.q);
   const newParam = pick(sp.new);
   const autoOpenWithdrawal = newParam === "withdrawal";
   const autoOpenItem = newParam === "item";
 
-  const [items, categories, alerts, inv, options] = await Promise.all([
-    listInventory({ category: category || undefined, q: q || undefined }),
-    listCategories(),
-    listAlerts(true),
-    inventoryStats(),
-    listInventoryOptions(),
-  ]);
+  const [items, categories, departments, alerts, inv, options] =
+    await Promise.all([
+      listInventory({
+        category: category || undefined,
+        departmentId: department || undefined,
+        q: q || undefined,
+      }),
+      listCategories(),
+      listDepartments(),
+      listAlerts(true),
+      inventoryStats(),
+      listInventoryOptions(),
+    ]);
+
+  const departmentOptions = departments.map((d) => ({
+    id: d.id,
+    name: d.name,
+  }));
 
   return (
     <div>
@@ -63,6 +76,7 @@ export default async function InventoryPage({
               }
             />
             <ItemDialog
+              departments={departmentOptions}
               trigger={
                 <Button size="sm">
                   <Plus className="mr-1.5 h-4 w-4" />
@@ -113,8 +127,10 @@ export default async function InventoryPage({
         items={items}
         alerts={alerts}
         categories={categories}
+        departments={departmentOptions}
         defaultTab={tab}
         defaultCategory={category ?? null}
+        defaultDepartment={department ?? null}
       />
 
       {/* Auto-open dialogs driven by ?new= */}
@@ -126,7 +142,11 @@ export default async function InventoryPage({
         />
       )}
       {autoOpenItem && (
-        <ItemDialog defaultOpen trigger={<span className="hidden" aria-hidden />} />
+        <ItemDialog
+          departments={departmentOptions}
+          defaultOpen
+          trigger={<span className="hidden" aria-hidden />}
+        />
       )}
     </div>
   );

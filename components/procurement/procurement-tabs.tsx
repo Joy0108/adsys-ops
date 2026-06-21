@@ -5,14 +5,16 @@ import { useRouter } from "next/navigation";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ChevronRight,
+  ChevronsUpDown,
+  ChevronUp,
   ChevronDown,
   Search,
   Boxes,
   ClipboardList,
-  Building2,
   Inbox,
   Trash2,
-  PackagePlus,
+  Pencil,
+  Wallet,
   Info,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -60,6 +62,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ExportCsvButton } from "@/components/shared/export-csv-button";
 import {
   PrStatusBadge,
   PoStatusBadge,
@@ -68,8 +71,8 @@ import {
 import { PR_STATUS } from "@/lib/domain/labels";
 import { cn, formatINR } from "@/lib/utils";
 import { RequestCreateDialog } from "./request-create-dialog";
-import { NewOrderDialog } from "./new-order-dialog";
-import { VendorDialog } from "./vendor-dialog";
+import { OrderDialog, type EditableOrder } from "./order-dialog";
+import { OrderPaymentsDialog } from "./order-payments-dialog";
 import { AttachmentsControl } from "./attachments-control";
 import {
   advanceRequestAction,
@@ -111,6 +114,8 @@ type Order = {
   poId: string | null;
   vendorId: string | null;
   vendorName: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
   poDate: string | null;
   expDelivery: string | null;
   deliveredOn: string | null;
@@ -123,17 +128,8 @@ type Order = {
   items: OrderItem[];
   itemCount: number;
   total: number;
-};
-
-type Vendor = {
-  id: string;
-  name: string;
-  contactPerson: string | null;
-  phone: string | null;
-  email: string | null;
-  city: string | null;
-  defaultPaymentTerms: string | null;
-  leadTimeDays: number | null;
+  paid: number;
+  remaining: number;
 };
 
 type Dept = { id: string; name: string };
@@ -185,11 +181,17 @@ function fmtRelative(d: Date | string | null | undefined) {
   return formatDistanceToNow(parsed, { addSuffix: true });
 }
 
+/** "Gloves xQty box | Reagent x2" — one joined string of name xQty. */
+function clubItems(items: OrderItem[]): string {
+  return items
+    .map((i) => `${i.itemName} x${i.qty}${i.unit ? ` ${i.unit}` : ""}`)
+    .join(" | ");
+}
+
 // ---------------------------------------------------------------- main
 export function ProcurementTabs({
   requests,
   orders,
-  vendors,
   departments,
   vendorOptions,
   inventoryOptions,
@@ -201,7 +203,6 @@ export function ProcurementTabs({
 }: {
   requests: PR[];
   orders: Order[];
-  vendors: Vendor[];
   departments: Dept[];
   vendorOptions: VendorOption[];
   inventoryOptions: InventoryOption[];
@@ -243,13 +244,6 @@ export function ProcurementTabs({
             {orders.length}
           </Badge>
         </TabsTrigger>
-        <TabsTrigger value="vendors">
-          <Building2 className="mr-1.5 h-4 w-4" />
-          Vendors
-          <Badge variant="muted" className="ml-2">
-            {vendors.length}
-          </Badge>
-        </TabsTrigger>
       </TabsList>
 
       <TabsContent value="requests">
@@ -263,14 +257,12 @@ export function ProcurementTabs({
       <TabsContent value="orders">
         <OrdersTab
           orders={orders}
+          departments={departments}
           vendorOptions={vendorOptions}
           inventoryOptions={inventoryOptions}
           categories={categories}
           autoOpen={autoOpenOrder}
         />
-      </TabsContent>
-      <TabsContent value="vendors">
-        <VendorsTab vendors={vendors} />
       </TabsContent>
     </Tabs>
   );
@@ -472,14 +464,65 @@ function RequestsTab({
 }
 
 // ---------------------------------------------------------------- Orders
+type SortKey =
+  | "poId"
+  | "vendorName"
+  | "departmentName"
+  | "total"
+  | "paid"
+  | "status"
+  | "poDate"
+  | "expDelivery";
+
+function SortHeader({
+  label,
+  field,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  field: SortKey;
+  sort: { key: SortKey; dir: "asc" | "desc" };
+  onSort: (k: SortKey) => void;
+  className?: string;
+}) {
+  const active = sort.key === field;
+  return (
+    <TableHead className={className}>
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        className={cn(
+          "inline-flex items-center gap-1 hover:text-foreground",
+          active ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {label}
+        {active ? (
+          sort.dir === "asc" ? (
+            <ChevronUp className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5" />
+          )
+        ) : (
+          <ChevronsUpDown className="h-3.5 w-3.5 opacity-50" />
+        )}
+      </button>
+    </TableHead>
+  );
+}
+
 function OrdersTab({
   orders,
+  departments,
   vendorOptions,
   inventoryOptions,
   categories,
   autoOpen,
 }: {
   orders: Order[];
+  departments: Dept[];
   vendorOptions: VendorOption[];
   inventoryOptions: InventoryOption[];
   categories: string[];
@@ -487,29 +530,64 @@ function OrdersTab({
 }) {
   const router = useRouter();
   const [q, setQ] = React.useState("");
-  const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+  const [statusFilter, setStatusFilter] = React.useState("all");
+  const [deptFilter, setDeptFilter] = React.useState("all");
+  const [sort, setSort] = React.useState<{ key: SortKey; dir: "asc" | "desc" }>({
+    key: "poDate",
+    dir: "desc",
+  });
   const [pendingId, setPendingId] = React.useState<string | null>(null);
   const [isPending, startTransition] = React.useTransition();
   const [confirmDelete, setConfirmDelete] = React.useState<Order | null>(null);
+  const [editing, setEditing] = React.useState<Order | null>(null);
+  const [payingOrder, setPayingOrder] = React.useState<Order | null>(null);
+  const [newOpen, setNewOpen] = React.useState(autoOpen);
+
+  React.useEffect(() => {
+    setNewOpen(autoOpen);
+  }, [autoOpen]);
+
+  function onSort(key: SortKey) {
+    setSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "asc" },
+    );
+  }
 
   const visible = React.useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return orders;
-    return orders.filter(
-      (o) =>
+    let rows = orders.filter((o) => {
+      if (statusFilter !== "all" && o.status !== statusFilter) return false;
+      if (deptFilter !== "all" && (o.departmentId ?? "") !== deptFilter)
+        return false;
+      if (!needle) return true;
+      return (
         (o.poId ?? "").toLowerCase().includes(needle) ||
-        (o.vendorName ?? "").toLowerCase().includes(needle),
-    );
-  }, [orders, q]);
-
-  function toggle(id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+        (o.vendorName ?? "").toLowerCase().includes(needle) ||
+        (o.departmentName ?? "").toLowerCase().includes(needle) ||
+        o.items.some((i) => i.itemName.toLowerCase().includes(needle))
+      );
     });
-  }
+
+    const dir = sort.dir === "asc" ? 1 : -1;
+    rows = [...rows].sort((a, b) => {
+      const k = sort.key;
+      let av: string | number;
+      let bv: string | number;
+      if (k === "total" || k === "paid") {
+        av = a[k];
+        bv = b[k];
+      } else {
+        av = (a[k] ?? "").toString().toLowerCase();
+        bv = (b[k] ?? "").toString().toLowerCase();
+      }
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      return 0;
+    });
+    return rows;
+  }, [orders, q, statusFilter, deptFilter, sort]);
 
   function changeStatus(o: Order, status: string) {
     if (status === o.status) return;
@@ -545,37 +623,126 @@ function OrdersTab({
     });
   }
 
+  const csvColumns = [
+    { key: "poId", label: "PO ID", get: (o: Order) => o.poId ?? "" },
+    { key: "vendor", label: "Vendor", get: (o: Order) => o.vendorName ?? "" },
+    {
+      key: "department",
+      label: "Department",
+      get: (o: Order) => o.departmentName ?? "",
+    },
+    { key: "items", label: "Items", get: (o: Order) => clubItems(o.items) },
+    { key: "total", label: "Total", get: (o: Order) => o.total },
+    { key: "paid", label: "Paid", get: (o: Order) => o.paid },
+    { key: "remaining", label: "Remaining", get: (o: Order) => o.remaining },
+    { key: "status", label: "Status", get: (o: Order) => o.status },
+    { key: "poDate", label: "Order date", get: (o: Order) => o.poDate ?? "" },
+    {
+      key: "expDelivery",
+      label: "Expected",
+      get: (o: Order) => o.expDelivery ?? "",
+    },
+    {
+      key: "deliveredOn",
+      label: "Delivered",
+      get: (o: Order) => o.deliveredOn ?? "",
+    },
+  ];
+
+  const toEditable = (o: Order): EditableOrder => ({
+    id: o.id,
+    poId: o.poId,
+    vendorId: o.vendorId,
+    departmentId: o.departmentId,
+    poDate: o.poDate,
+    expDelivery: o.expDelivery,
+    paymentTerms: o.paymentTerms,
+    status: o.status,
+    notes: o.notes,
+    appliedToInventory: o.appliedToInventory,
+    items: o.items,
+  });
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative max-w-sm flex-1">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search PO id or vendor…"
+            placeholder="Search PO id, vendor or item…"
             className="pl-9"
           />
         </div>
-        <NewOrderDialog
+
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="h-9 w-[150px]">
+            <SelectValue placeholder="Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            {ORDER_STATUSES.map((s) => (
+              <SelectItem key={s.value} value={s.value}>
+                {s.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={deptFilter} onValueChange={setDeptFilter}>
+          <SelectTrigger className="h-9 w-[170px]">
+            <SelectValue placeholder="Department" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All departments</SelectItem>
+            {departments.map((d) => (
+              <SelectItem key={d.id} value={d.id}>
+                {d.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <ExportCsvButton
+          filename="purchase-orders"
+          columns={csvColumns}
+          rows={visible}
+        />
+
+        <OrderDialog
           vendors={vendorOptions}
+          departments={departments}
           inventoryOptions={inventoryOptions}
           categories={categories}
-          defaultOpen={autoOpen}
+          open={newOpen}
+          onOpenChange={setNewOpen}
+          trigger={
+            <Button size="sm">
+              <ChevronRight className="hidden" />
+              New Order
+            </Button>
+          }
         />
       </div>
 
       {visible.length === 0 ? (
         <EmptyState
           icon={<Boxes className="h-8 w-8" />}
-          title="No purchase orders"
-          description="Create an order, then mark it Delivered to push stock into Inventory."
+          title={
+            orders.length === 0 ? "No purchase orders" : "No matching orders"
+          }
+          description={
+            orders.length === 0
+              ? "Create an order, then mark it Delivered to push stock into Inventory."
+              : "Try a different search or filter."
+          }
           action={
-            <NewOrderDialog
-              vendors={vendorOptions}
-              inventoryOptions={inventoryOptions}
-              categories={categories}
-            />
+            orders.length === 0 ? (
+              <Button size="sm" onClick={() => setNewOpen(true)}>
+                New Order
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -584,111 +751,201 @@ function OrdersTab({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-8" />
-                  <TableHead>PO ID</TableHead>
-                  <TableHead>Vendor</TableHead>
+                  <SortHeader
+                    label="PO ID"
+                    field="poId"
+                    sort={sort}
+                    onSort={onSort}
+                  />
+                  <SortHeader
+                    label="Vendor"
+                    field="vendorName"
+                    sort={sort}
+                    onSort={onSort}
+                  />
+                  <SortHeader
+                    label="Department"
+                    field="departmentName"
+                    sort={sort}
+                    onSort={onSort}
+                  />
                   <TableHead>Items</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Order date</TableHead>
+                  <SortHeader
+                    label="Total"
+                    field="total"
+                    sort={sort}
+                    onSort={onSort}
+                    className="text-right"
+                  />
+                  <TableHead>Payment</TableHead>
+                  <SortHeader
+                    label="Status"
+                    field="status"
+                    sort={sort}
+                    onSort={onSort}
+                  />
+                  <SortHeader
+                    label="Order date"
+                    field="poDate"
+                    sort={sort}
+                    onSort={onSort}
+                  />
                   <TableHead>Expected / Delivered</TableHead>
-                  <TableHead className="w-10" />
+                  <TableHead className="w-20 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {visible.map((o) => {
-                  const isOpen = expanded.has(o.id);
                   const rowPending = isPending && pendingId === o.id;
+                  const pct =
+                    o.total > 0
+                      ? Math.min(100, (o.paid / o.total) * 100)
+                      : o.paid > 0
+                        ? 100
+                        : 0;
                   return (
-                    <React.Fragment key={o.id}>
-                      <TableRow
-                        className={cn(rowPending && "opacity-60")}
-                      >
-                        <TableCell className="py-2">
-                          {o.items.length > 0 && (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-7 w-7 text-muted-foreground"
-                              onClick={() => toggle(o.id)}
-                              aria-label={isOpen ? "Collapse" : "Expand"}
-                            >
-                              {isOpen ? (
-                                <ChevronDown className="h-4 w-4" />
-                              ) : (
-                                <ChevronRight className="h-4 w-4" />
-                              )}
-                            </Button>
-                          )}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {o.poId ?? "—"}
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          {o.vendorName ?? "—"}
-                        </TableCell>
-                        <TableCell>
-                          <button
-                            type="button"
-                            onClick={() => o.items.length > 0 && toggle(o.id)}
-                            className="text-sm text-muted-foreground hover:text-foreground"
-                          >
-                            {o.itemCount}{" "}
-                            {o.itemCount === 1 ? "item" : "items"}
-                          </button>
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {formatINR(o.total)}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1">
-                            <Select
-                              value={o.status}
-                              onValueChange={(v) => changeStatus(o, v)}
-                              disabled={rowPending}
-                            >
-                              <SelectTrigger className="h-8 w-[130px]">
-                                <SelectValue>
-                                  <PoStatusBadge value={o.status} />
-                                </SelectValue>
-                              </SelectTrigger>
-                              <SelectContent>
-                                {ORDER_STATUSES.map((s) => (
-                                  <SelectItem key={s.value} value={s.value}>
-                                    {s.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <TooltipProvider>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span className="text-muted-foreground">
-                                    <Info className="h-3.5 w-3.5" />
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent className="max-w-56">
-                                  Setting status to Delivered updates inventory
-                                  automatically; moving out of Delivered
-                                  reverses it.
-                                </TooltipContent>
-                              </Tooltip>
-                            </TooltipProvider>
+                    <TableRow
+                      key={o.id}
+                      className={cn("align-top", rowPending && "opacity-60")}
+                    >
+                      <TableCell className="py-3 font-mono text-xs">
+                        {o.poId ?? "—"}
+                      </TableCell>
+                      <TableCell className="py-3 font-medium">
+                        {o.vendorName ?? "—"}
+                      </TableCell>
+                      <TableCell className="py-3 text-muted-foreground">
+                        {o.departmentName ?? "—"}
+                      </TableCell>
+
+                      {/* Items clubbed into a single stacked cell */}
+                      <TableCell className="py-3">
+                        {o.items.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">
+                            No items
+                          </span>
+                        ) : (
+                          <div className="flex max-w-[260px] flex-col gap-0.5">
+                            {o.items.map((line) => (
+                              <div
+                                key={line.id}
+                                className="flex items-baseline gap-1.5 text-xs"
+                              >
+                                <span className="truncate font-medium">
+                                  {line.itemName}
+                                </span>
+                                <span className="shrink-0 text-muted-foreground tabular-nums">
+                                  ×{line.qty}
+                                  {line.unit ? ` ${line.unit}` : ""}
+                                </span>
+                              </div>
+                            ))}
                           </div>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {fmtDate(o.poDate)}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {o.deliveredOn ? (
-                            <span className="text-success">
-                              Delivered {fmtDate(o.deliveredOn)}
+                        )}
+                      </TableCell>
+
+                      <TableCell className="py-3 text-right tabular-nums">
+                        {formatINR(o.total)}
+                      </TableCell>
+
+                      {/* Payment cell */}
+                      <TableCell className="py-3">
+                        <div className="min-w-[150px] space-y-1.5">
+                          <div className="text-xs tabular-nums">
+                            <span className="font-medium text-success">
+                              {formatINR(o.paid)}
                             </span>
-                          ) : (
-                            <>Exp. {fmtDate(o.expDelivery)}</>
-                          )}
-                        </TableCell>
-                        <TableCell>
+                            <span className="text-muted-foreground">
+                              {" "}
+                              / {formatINR(o.total)}
+                            </span>
+                          </div>
+                          <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                            <div
+                              className="h-full rounded-full bg-primary"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-muted-foreground">
+                              {o.remaining > 0
+                                ? `${formatINR(o.remaining)} left`
+                                : "Settled"}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-1.5 text-[11px] text-primary hover:text-primary"
+                              onClick={() => setPayingOrder(o)}
+                            >
+                              <Wallet className="mr-1 h-3 w-3" />
+                              Payment
+                            </Button>
+                          </div>
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="py-3">
+                        <div className="flex items-center gap-1">
+                          <Select
+                            value={o.status}
+                            onValueChange={(v) => changeStatus(o, v)}
+                            disabled={rowPending}
+                          >
+                            <SelectTrigger className="h-8 w-[130px]">
+                              <SelectValue>
+                                <PoStatusBadge value={o.status} />
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {ORDER_STATUSES.map((s) => (
+                                <SelectItem key={s.value} value={s.value}>
+                                  {s.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="text-muted-foreground">
+                                  <Info className="h-3.5 w-3.5" />
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-56">
+                                Delivered updates inventory automatically; moving
+                                out of Delivered reverses it.
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="py-3 text-muted-foreground">
+                        {fmtDate(o.poDate)}
+                      </TableCell>
+                      <TableCell className="py-3 text-muted-foreground">
+                        {o.deliveredOn ? (
+                          <span className="text-success">
+                            Delivered {fmtDate(o.deliveredOn)}
+                          </span>
+                        ) : (
+                          <>Exp. {fmtDate(o.expDelivery)}</>
+                        )}
+                      </TableCell>
+
+                      <TableCell className="py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                            disabled={rowPending}
+                            onClick={() => setEditing(o)}
+                            aria-label="Edit order"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
                           <Button
                             size="icon"
                             variant="ghost"
@@ -699,58 +956,9 @@ function OrdersTab({
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
-                        </TableCell>
-                      </TableRow>
-
-                      {isOpen && o.items.length > 0 && (
-                        <TableRow className="bg-muted/30 hover:bg-muted/30">
-                          <TableCell />
-                          <TableCell colSpan={8} className="py-3">
-                            <div className="space-y-1.5">
-                              {o.items.map((line) => {
-                                const isNewItem =
-                                  line.createdInventory ||
-                                  !!line.newCategory ||
-                                  !line.inventoryItemId;
-                                return (
-                                  <div
-                                    key={line.id}
-                                    className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
-                                  >
-                                    <span className="font-medium">
-                                      {line.itemName}
-                                    </span>
-                                    <span className="text-muted-foreground">
-                                      ×{line.qty}
-                                      {line.unit ? ` ${line.unit}` : ""}
-                                    </span>
-                                    {line.unitCost != null && (
-                                      <span className="text-muted-foreground tabular-nums">
-                                        @ {formatINR(Number(line.unitCost))}
-                                      </span>
-                                    )}
-                                    {isNewItem && (
-                                      <Badge
-                                        variant="info"
-                                        className="gap-1"
-                                      >
-                                        <PackagePlus className="h-3 w-3" />
-                                        new → inventory
-                                      </Badge>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                              {o.notes && (
-                                <p className="pt-1 text-xs text-muted-foreground">
-                                  {o.notes}
-                                </p>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </React.Fragment>
+                        </div>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
               </TableBody>
@@ -759,6 +967,40 @@ function OrdersTab({
         </Card>
       )}
 
+      {/* Edit dialog (controlled, rebuilt per order via key) */}
+      {editing && (
+        <OrderDialog
+          key={editing.id}
+          vendors={vendorOptions}
+          departments={departments}
+          inventoryOptions={inventoryOptions}
+          categories={categories}
+          order={toEditable(editing)}
+          open={true}
+          onOpenChange={(o) => {
+            if (!o) setEditing(null);
+          }}
+          trigger={null}
+        />
+      )}
+
+      {/* Payments dialog */}
+      {payingOrder && (
+        <OrderPaymentsDialog
+          key={payingOrder.id}
+          orderId={payingOrder.id}
+          orderLabel={
+            payingOrder.poId ?? payingOrder.vendorName ?? "Purchase order"
+          }
+          total={payingOrder.total}
+          open={true}
+          onOpenChange={(o) => {
+            if (!o) setPayingOrder(null);
+          }}
+        />
+      )}
+
+      {/* Delete confirm */}
       <Dialog
         open={confirmDelete != null}
         onOpenChange={(o) => {
@@ -771,7 +1013,7 @@ function OrdersTab({
             <DialogDescription>
               {confirmDelete?.appliedToInventory
                 ? "This order is delivered — deleting it will also reverse the stock it added to inventory."
-                : "This permanently removes the purchase order and its line items."}
+                : "This permanently removes the purchase order, its line items and payments."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -792,87 +1034,6 @@ function OrdersTab({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- Vendors
-function VendorsTab({ vendors }: { vendors: Vendor[] }) {
-  const [q, setQ] = React.useState("");
-
-  const visible = React.useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return vendors;
-    return vendors.filter(
-      (v) =>
-        v.name.toLowerCase().includes(needle) ||
-        (v.contactPerson ?? "").toLowerCase().includes(needle) ||
-        (v.city ?? "").toLowerCase().includes(needle),
-    );
-  }, [vendors, q]);
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative max-w-sm flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search vendor, contact or city…"
-            className="pl-9"
-          />
-        </div>
-        <VendorDialog />
-      </div>
-
-      {visible.length === 0 ? (
-        <EmptyState
-          icon={<Building2 className="h-8 w-8" />}
-          title="No vendors found"
-          description={
-            vendors.length === 0
-              ? "Add your first supplier to pick it on orders."
-              : "Try a different search."
-          }
-          action={vendors.length === 0 ? <VendorDialog /> : undefined}
-        />
-      ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Vendor</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>City</TableHead>
-                  <TableHead>Payment terms</TableHead>
-                  <TableHead className="text-right">Lead time</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visible.map((v) => (
-                  <TableRow key={v.id}>
-                    <TableCell className="font-medium">{v.name}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {v.contactPerson ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {v.city ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {v.defaultPaymentTerms ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {v.leadTimeDays != null ? `${v.leadTimeDays}d` : "—"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

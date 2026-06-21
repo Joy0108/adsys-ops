@@ -33,6 +33,7 @@ export type ItemDialogItem = {
   name: string;
   sku: string | null;
   category: string | null;
+  departmentId: string | null;
   location: string | null;
   unit: string | null;
   packSize: string | null;
@@ -41,9 +42,12 @@ export type ItemDialogItem = {
   expiryDate: string | null;
 };
 
+export type DepartmentOption = { id: string; name: string };
+
 // Known categories; anything else is treated as a custom ("Other") value.
 const KNOWN_CATEGORIES = ["Bio Chem", "Lab Component", "Test Kit"];
 const OTHER = "__other__";
+const NONE = "__none__";
 
 function num(v: string): number | null {
   const t = v.trim();
@@ -54,12 +58,14 @@ function num(v: string): number | null {
 
 export function ItemDialog({
   item,
+  departments = [],
   open: controlledOpen,
   defaultOpen = false,
   onOpenChange,
   trigger,
 }: {
   item?: ItemDialogItem;
+  departments?: DepartmentOption[];
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -88,6 +94,9 @@ export function ItemDialog({
   const [categoryOther, setCategoryOther] = React.useState<string>(
     categoryIsKnown ? "" : initialCategory,
   );
+  const [departmentId, setDepartmentId] = React.useState<string>(
+    item?.departmentId ?? NONE,
+  );
   const [location, setLocation] = React.useState(item?.location ?? "");
   const [unit, setUnit] = React.useState(item?.unit ?? "");
   const [packSize, setPackSize] = React.useState(item?.packSize ?? "");
@@ -109,6 +118,7 @@ export function ItemDialog({
     const known = cat === "" || KNOWN_CATEGORIES.includes(cat);
     setCategorySel(cat === "" ? "" : known ? cat : OTHER);
     setCategoryOther(known ? "" : cat);
+    setDepartmentId(item?.departmentId ?? NONE);
     setLocation(item?.location ?? "");
     setUnit(item?.unit ?? "");
     setPackSize(item?.packSize ?? "");
@@ -135,6 +145,7 @@ export function ItemDialog({
       name: name.trim(),
       sku: sku.trim() || null,
       category: resolvedCategory(),
+      departmentId: departmentId === NONE ? null : departmentId,
       location: location.trim() || null,
       unit: unit.trim() || null,
       packSize: packSize.trim() || null,
@@ -237,6 +248,23 @@ export function ItemDialog({
               />
             </div>
           )}
+
+          <div className="grid gap-1.5">
+            <Label>Department</Label>
+            <Select value={departmentId} onValueChange={setDepartmentId}>
+              <SelectTrigger>
+                <SelectValue placeholder="No department" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>No department</SelectItem>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">

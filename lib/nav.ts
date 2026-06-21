@@ -12,8 +12,10 @@ export type NavItem = {
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", iconKey: "dashboard", resource: "dashboard", description: "Executive overview" },
   { label: "Tasks", href: "/tasks", iconKey: "tasks", resource: "tasks", description: "Work items & boards" },
-  { label: "Procurement", href: "/procurement", iconKey: "procurement", resource: "procurement", description: "Requests, POs, vendors" },
+  { label: "Procurement", href: "/procurement", iconKey: "procurement", resource: "procurement", description: "Requests, orders, payments" },
   { label: "Inventory", href: "/inventory", iconKey: "inventory", resource: "inventory", description: "Stock, alerts, expiry" },
+  { label: "Vendors", href: "/vendors", iconKey: "vendors", resource: "vendors", description: "Vendor management & lead times" },
+  { label: "Finance", href: "/finance", iconKey: "finance", resource: "finance", description: "Cashflow & expenses" },
   { label: "Insights", href: "/insights", iconKey: "insights", resource: "insights", description: "Risks computed from your data" },
   { label: "Settings", href: "/settings", iconKey: "settings", resource: "settings", description: "Team, roles, integrations" },
 ];

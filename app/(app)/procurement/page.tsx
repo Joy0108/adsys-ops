@@ -1,4 +1,4 @@
-import { ClipboardList, Boxes, PackageCheck, IndianRupee } from "lucide-react";
+import { ClipboardList, Boxes, IndianRupee, Wallet } from "lucide-react";
 
 import { PageHeader } from "@/components/shell/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -16,7 +16,7 @@ import { ProcurementTabs } from "@/components/procurement/procurement-tabs";
 
 export const dynamic = "force-dynamic";
 
-const VALID_TABS = new Set(["requests", "orders", "vendors"]);
+const VALID_TABS = new Set(["requests", "orders"]);
 
 export default async function ProcurementPage({
   searchParams,
@@ -62,7 +62,7 @@ export default async function ProcurementPage({
     <div>
       <PageHeader
         title="Procurement"
-        description="Request → Review → Order → Delivery"
+        description="Requests → Orders → Delivery and payments"
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -81,25 +81,24 @@ export default async function ProcurementPage({
           tone="info"
         />
         <StatCard
-          label="Delivered"
-          value={proc.delivered}
-          hint="pushed to inventory"
-          icon={<PackageCheck className="h-4 w-4" />}
-          tone="success"
-        />
-        <StatCard
           label="Total spend"
           value={formatINR(proc.totalSpend)}
-          hint={`across ${proc.topVendors.length} vendors`}
+          hint={`${formatINR(proc.totalPaid)} paid`}
           icon={<IndianRupee className="h-4 w-4" />}
           tone="info"
+        />
+        <StatCard
+          label="Pending payments"
+          value={formatINR(proc.pendingPayments)}
+          hint="outstanding to vendors"
+          icon={<Wallet className="h-4 w-4" />}
+          tone="warning"
         />
       </div>
 
       <ProcurementTabs
         requests={requests}
         orders={orders}
-        vendors={vendors}
         departments={deptOptions}
         vendorOptions={vendorOptions}
         inventoryOptions={inventoryOptions}

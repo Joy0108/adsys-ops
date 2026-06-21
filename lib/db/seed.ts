@@ -34,8 +34,8 @@ async function connect() {
   }
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
-  const dir = process.env.PGLITE_DIR ?? `${process.cwd()}/.pgdata`;
-  const client = new PGlite(dir);
+  const { PGLITE_DIR } = await import("./pglite-dir");
+  const client = new PGlite(PGLITE_DIR);
   return { db: drizzle(client, { schema }), close: () => client.close() };
 }
 
@@ -57,8 +57,8 @@ async function main() {
   console.log(`Seeding (${MODE})…`);
 
   for (const t of [
-    "audit_log", "attachments", "inventory_alerts", "stock_movements",
-    "order_items", "purchase_orders", "purchase_requests",
+    "audit_log", "attachments", "cash_entries", "inventory_alerts", "stock_movements",
+    "order_payments", "order_items", "purchase_orders", "purchase_requests",
     "work_item_assignees", "work_items", "inventory_items",
     "items_master", "vendors", "users", "departments",
   ]) {
@@ -103,16 +103,26 @@ async function main() {
     })),
   );
 
+  // map an inventory category to a department (best-effort)
+  const deptForCategory = (cat?: string | null): string | undefined => {
+    const c = (cat ?? "").toLowerCase();
+    if (c.includes("test kit") && deptId.get("JCDC Prep")) return deptId.get("JCDC Prep");
+    if (deptId.get("Lab")) return deptId.get("Lab");
+    return deptRows[0]?.id;
+  };
+
   // inventory items (before orders, so order lines can link)
   const invRows = await db.insert(schema.inventoryItems)
     .values(data.inventoryItems.map((i) => ({
       sku: i.sku ?? undefined, name: i.name, category: i.category ?? undefined,
+      departmentId: deptForCategory(i.category),
       location: i.location ?? undefined, unit: i.unit ?? undefined, packSize: i.packSize ?? undefined,
       baseStock: i.baseStock ?? 0, onHand: i.onHand ?? 0,
       reorderLevel: i.reorderLevel ?? undefined, expiryDate: i.expiryDate ?? undefined,
     })))
     .returning();
   const invByName = new Map(invRows.map((i) => [i.name.toLowerCase(), i.id]));
+  const invDeptByName = new Map(invRows.map((i) => [i.name.toLowerCase(), i.departmentId]));
 
   // work items + assignees
   const wiRows = await db.insert(schema.workItems)
@@ -138,32 +148,72 @@ async function main() {
     })),
   );
 
-  // orders (header) + line items — one order per seeded PO row
+  // group seeded rows: same PO-ID = ONE order with many line items; blank PO-ID = its own order
+  const today = new Date().toISOString().slice(0, 10);
+  const groups = new Map<string, any[]>();
+  const singles: any[][] = [];
   for (const o of data.purchaseOrders) {
-    const status = (o.status as string) ?? "ordered";
+    const pid = String(o.zohoPoId ?? "").trim();
+    if (pid) {
+      if (!groups.has(pid)) groups.set(pid, []);
+      groups.get(pid)!.push(o);
+    } else {
+      singles.push([o]);
+    }
+  }
+  const orderGroups = [...Array.from(groups.values()), ...singles];
+
+  for (const lines of orderGroups) {
+    const head = lines[0];
+    const status = (head.status as string) ?? "ordered";
+    const headKey = String(head.itemText ?? "").toLowerCase();
     const [order] = await db.insert(schema.purchaseOrders).values({
-      poId: o.zohoPoId ?? undefined,
-      vendorId: o.vendorName ? vendorId.get(String(o.vendorName).toLowerCase()) : undefined,
-      poDate: o.poDate ?? undefined,
-      paymentTerms: o.paymentTerms ?? undefined,
-      pocText: o.pocText ?? undefined,
-      leadTimeDays: o.leadTimeDays ?? undefined,
-      expDelivery: o.expDelivery ?? undefined,
-      deliveredOn: o.deliveredOn ?? undefined,
+      poId: head.zohoPoId ?? undefined,
+      vendorId: head.vendorName ? vendorId.get(String(head.vendorName).toLowerCase()) : undefined,
+      departmentId: invDeptByName.get(headKey) ?? deptForCategory(null),
+      poDate: head.poDate ?? undefined,
+      paymentTerms: head.paymentTerms ?? undefined,
+      pocText: head.pocText ?? undefined,
+      leadTimeDays: head.leadTimeDays ?? undefined,
+      expDelivery: head.expDelivery ?? undefined,
+      deliveredOn: head.deliveredOn ?? undefined,
       status: status as any,
-      // seeded inventory already reflects reality → mark delivered orders applied
       appliedToInventory: status === "delivered",
     }).returning();
-    await db.insert(schema.orderItems).values({
-      orderId: order.id,
-      inventoryItemId: invByName.get(String(o.itemText ?? "").toLowerCase()),
-      itemName: o.itemText ?? "Item",
-      qty: o.qty ?? 1,
-      unit: o.unit ?? undefined,
-      unitCost: N(o.unitCost) ?? undefined,
-      createdInventory: false,
-    });
+
+    let total = 0;
+    for (const line of lines) {
+      const nameKey = String(line.itemText ?? "").toLowerCase();
+      await db.insert(schema.orderItems).values({
+        orderId: order.id,
+        inventoryItemId: invByName.get(nameKey),
+        itemName: line.itemText ?? "Item",
+        qty: line.qty ?? 1,
+        unit: line.unit ?? undefined,
+        unitCost: N(line.unitCost) ?? undefined,
+        createdInventory: false,
+      });
+      total += (line.qty ?? 1) * Number(line.unitCost ?? 0);
+    }
+
+    // dated installment payments: delivered → paid in full; ordered → ~half (creates pending)
+    if (total > 0) {
+      if (status === "delivered") {
+        await db.insert(schema.orderPayments).values({
+          orderId: order.id, paidOn: head.deliveredOn ?? head.poDate ?? today, amount: String(total.toFixed(2)), note: "Full payment",
+        });
+      } else if (status === "ordered") {
+        await db.insert(schema.orderPayments).values({
+          orderId: order.id, paidOn: head.poDate ?? today, amount: String((total / 2).toFixed(2)), note: "Advance",
+        });
+      }
+    }
   }
+
+  // opening funds (so the financial dashboard shows a net balance)
+  await db.insert(schema.cashEntries).values({
+    entryDate: "2026-01-01", amount: "5000000.00", kind: "funds", note: "Opening balance",
+  });
 
   // derive inventory alerts
   const alerts: (typeof schema.inventoryAlerts.$inferInsert)[] = [];
@@ -185,8 +235,8 @@ async function main() {
   const counts: Record<string, number> = {};
   for (const name of [
     "departments", "users", "work_items", "work_item_assignees", "vendors",
-    "items_master", "purchase_orders", "order_items", "purchase_requests",
-    "inventory_items", "inventory_alerts",
+    "items_master", "purchase_orders", "order_items", "order_payments", "purchase_requests",
+    "inventory_items", "inventory_alerts", "cash_entries",
   ]) {
     const r: any = await db.execute(sql.raw(`SELECT count(*)::int AS c FROM ${name};`));
     counts[name] = r.rows?.[0]?.c ?? r?.[0]?.c ?? 0;

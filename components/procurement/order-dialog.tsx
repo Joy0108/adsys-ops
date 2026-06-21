@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, PackagePlus, Info } from "lucide-react";
+import { Plus, Trash2, PackagePlus, Info, Lock } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   createOrderAction,
+  updateOrderAction,
 } from "@/app/(app)/procurement/actions";
 import type {
   CreateOrderInput,
@@ -35,6 +36,7 @@ import type {
 } from "@/lib/domain/procurement";
 
 type VendorOption = { id: string; name: string };
+type DeptOption = { id: string; name: string };
 type InventoryOption = {
   id: string;
   name: string;
@@ -44,8 +46,35 @@ type InventoryOption = {
   onHand: number;
 };
 
+type OrderItem = {
+  id: string;
+  inventoryItemId: string | null;
+  itemName: string;
+  qty: number;
+  unit: string | null;
+  unitCost: string | null;
+  newCategory: string | null;
+  newLocation: string | null;
+  newSku: string | null;
+};
+
+export type EditableOrder = {
+  id: string;
+  poId: string | null;
+  vendorId: string | null;
+  departmentId: string | null;
+  poDate: string | null;
+  expDelivery: string | null;
+  paymentTerms: string | null;
+  status: string;
+  notes: string | null;
+  appliedToInventory: boolean;
+  items: OrderItem[];
+};
+
 const NEW_ITEM = "__new__";
 const NO_VENDOR = "__none__";
+const NO_DEPT = "__none__";
 const CATEGORY_OPTIONS = ["Bio Chem", "Lab Component", "Test Kit", "Other"];
 
 type Line = {
@@ -77,29 +106,96 @@ function blankLine(): Line {
   };
 }
 
+function lineFromItem(it: OrderItem): Line {
+  keySeq += 1;
+  const isNew = !it.inventoryItemId;
+  return {
+    key: `line-${keySeq}`,
+    selection: isNew ? NEW_ITEM : it.inventoryItemId!,
+    itemName: it.itemName ?? "",
+    qty: String(it.qty ?? 1),
+    unit: it.unit ?? "",
+    unitCost: it.unitCost != null ? String(it.unitCost) : "",
+    newCategory: it.newCategory ?? "Bio Chem",
+    newLocation: it.newLocation ?? "",
+    newSku: it.newSku ?? "",
+  };
+}
+
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function NewOrderDialog({
+export function OrderDialog({
   vendors,
+  departments,
   inventoryOptions,
   categories,
+  order,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
   trigger,
 }: {
   vendors: VendorOption[];
+  departments: DeptOption[];
   inventoryOptions: InventoryOption[];
   categories: string[];
+  order?: EditableOrder;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   trigger?: React.ReactNode;
 }) {
   const router = useRouter();
-  const [open, setOpen] = React.useState(defaultOpen);
+  const isEdit = !!order;
+  // Line items are locked when the order has already been pushed to inventory.
+  const linesLocked = isEdit && !!order?.appliedToInventory;
+
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (onOpenChange) onOpenChange(next);
+      else setUncontrolledOpen(next);
+    },
+    [onOpenChange],
+  );
+
   const [pending, startTransition] = React.useTransition();
+
+  const initial = React.useCallback(() => {
+    if (order) {
+      return {
+        poId: order.poId ?? "",
+        vendorId: order.vendorId ?? NO_VENDOR,
+        departmentId: order.departmentId ?? NO_DEPT,
+        poDate: order.poDate ?? today(),
+        expDelivery: order.expDelivery ?? "",
+        paymentTerms: order.paymentTerms ?? "",
+        status: order.status ?? "ordered",
+        notes: order.notes ?? "",
+        lines: order.items.length
+          ? order.items.map(lineFromItem)
+          : [blankLine()],
+      };
+    }
+    return {
+      poId: "",
+      vendorId: NO_VENDOR,
+      departmentId: NO_DEPT,
+      poDate: today(),
+      expDelivery: "",
+      paymentTerms: "",
+      status: "ordered",
+      notes: "",
+      lines: [blankLine()],
+    };
+  }, [order]);
 
   const [poId, setPoId] = React.useState("");
   const [vendorId, setVendorId] = React.useState<string>(NO_VENDOR);
+  const [departmentId, setDepartmentId] = React.useState<string>(NO_DEPT);
   const [poDate, setPoDate] = React.useState(today());
   const [expDelivery, setExpDelivery] = React.useState("");
   const [paymentTerms, setPaymentTerms] = React.useState("");
@@ -107,23 +203,30 @@ export function NewOrderDialog({
   const [notes, setNotes] = React.useState("");
   const [lines, setLines] = React.useState<Line[]>([blankLine()]);
 
-  // Merge any extra categories from data into the standard options.
+  const hydrate = React.useCallback(() => {
+    const v = initial();
+    setPoId(v.poId);
+    setVendorId(v.vendorId);
+    setDepartmentId(v.departmentId);
+    setPoDate(v.poDate);
+    setExpDelivery(v.expDelivery);
+    setPaymentTerms(v.paymentTerms);
+    setStatus(v.status);
+    setNotes(v.notes);
+    setLines(v.lines);
+  }, [initial]);
+
+  // Re-hydrate whenever the dialog opens (so edit prefills are fresh).
+  React.useEffect(() => {
+    if (open) hydrate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const categoryChoices = React.useMemo(() => {
     const set = new Set<string>(CATEGORY_OPTIONS);
     for (const c of categories) if (c) set.add(c);
     return Array.from(set);
   }, [categories]);
-
-  function reset() {
-    setPoId("");
-    setVendorId(NO_VENDOR);
-    setPoDate(today());
-    setExpDelivery("");
-    setPaymentTerms("");
-    setStatus("ordered");
-    setNotes("");
-    setLines([blankLine()]);
-  }
 
   function updateLine(key: string, patch: Partial<Line>) {
     setLines((prev) =>
@@ -154,33 +257,28 @@ export function NewOrderDialog({
     );
   }
 
-  function submit() {
-    if (lines.length === 0) {
-      toast.error("Add at least one item.");
-      return;
-    }
-
+  function buildItems(): OrderLineInput[] | null {
     const items: OrderLineInput[] = [];
     for (const l of lines) {
       if (!l.selection) {
         toast.error("Pick an item for every line.");
-        return;
+        return null;
       }
       const qtyNum = Number(l.qty);
       if (!l.qty.trim() || Number.isNaN(qtyNum) || qtyNum <= 0) {
         toast.error("Each line needs a valid quantity.");
-        return;
+        return null;
       }
       const costNum = l.unitCost.trim() === "" ? null : Number(l.unitCost);
       if (costNum != null && Number.isNaN(costNum)) {
         toast.error("Unit cost must be a number.");
-        return;
+        return null;
       }
 
       if (l.selection === NEW_ITEM) {
         if (!l.itemName.trim()) {
           toast.error("New items need a name.");
-          return;
+          return null;
         }
         const cat =
           l.newCategory === "Other" ? null : l.newCategory.trim() || null;
@@ -204,18 +302,49 @@ export function NewOrderDialog({
         });
       }
     }
+    return items;
+  }
 
-    const input: CreateOrderInput = {
+  function submit() {
+    const header = {
       poId: poId.trim() || null,
       vendorId: vendorId === NO_VENDOR ? null : vendorId,
+      departmentId: departmentId === NO_DEPT ? null : departmentId,
       status,
       poDate: poDate || null,
       expDelivery: expDelivery || null,
       paymentTerms: paymentTerms.trim() || null,
       notes: notes.trim() || null,
-      items,
     };
 
+    if (isEdit && order) {
+      // Locked line items: send header (incl. status) but not items.
+      const input: Partial<CreateOrderInput> = { ...header };
+      if (!linesLocked) {
+        const items = buildItems();
+        if (!items) return;
+        input.items = items;
+      }
+      startTransition(async () => {
+        const res = await updateOrderAction(order.id, input);
+        if (res.ok) {
+          toast.success(
+            status === "delivered" && order.status !== "delivered"
+              ? "Order updated and pushed to inventory."
+              : "Order updated.",
+          );
+          setOpen(false);
+          router.refresh();
+        } else {
+          toast.error(res.error ?? "Could not update order.");
+        }
+      });
+      return;
+    }
+
+    const items = buildItems();
+    if (!items) return;
+    const input: CreateOrderInput = { ...header, items };
     startTransition(async () => {
       const res = await createOrderAction(input);
       if (res.ok) {
@@ -224,7 +353,6 @@ export function NewOrderDialog({
             ? "Order created and pushed to inventory."
             : "Order created.",
         );
-        reset();
         setOpen(false);
         router.refresh();
       } else {
@@ -234,26 +362,26 @@ export function NewOrderDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (!o) reset();
-      }}
-    >
-      <DialogTrigger asChild>
-        {trigger ?? (
+    <Dialog open={open} onOpenChange={setOpen}>
+      {trigger !== undefined ? (
+        <DialogTrigger asChild>{trigger}</DialogTrigger>
+      ) : !isEdit ? (
+        <DialogTrigger asChild>
           <Button size="sm">
             <Plus className="mr-1.5 h-4 w-4" />
             New Order
           </Button>
-        )}
-      </DialogTrigger>
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>New purchase order</DialogTitle>
+          <DialogTitle>
+            {isEdit ? "Edit purchase order" : "New purchase order"}
+          </DialogTitle>
           <DialogDescription>
-            Record a purchase order and its line items.
+            {isEdit
+              ? "Update order details, line items and status."
+              : "Record a purchase order and its line items."}
           </DialogDescription>
         </DialogHeader>
 
@@ -290,6 +418,38 @@ export function NewOrderDialog({
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <Label>Department</Label>
+              <Select value={departmentId} onValueChange={setDepartmentId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select department…" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_DEPT}>No department</SelectItem>
+                  {departments.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Status</Label>
+              <Select value={status} onValueChange={setStatus}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="ordered">Ordered</SelectItem>
+                  <SelectItem value="delivered">Delivered</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="grid gap-1.5">
               <Label htmlFor="po-date">Order date</Label>
@@ -310,28 +470,14 @@ export function NewOrderDialog({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label>Status</Label>
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="draft">Draft</SelectItem>
-                  <SelectItem value="ordered">Ordered</SelectItem>
-                  <SelectItem value="delivered">Delivered</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label htmlFor="po-terms">Payment terms</Label>
+              <Input
+                id="po-terms"
+                placeholder="e.g. Net 30"
+                value={paymentTerms}
+                onChange={(e) => setPaymentTerms(e.target.value)}
+              />
             </div>
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="po-terms">Payment terms</Label>
-            <Input
-              id="po-terms"
-              placeholder="e.g. Net 30 (optional)"
-              value={paymentTerms}
-              onChange={(e) => setPaymentTerms(e.target.value)}
-            />
           </div>
 
           <Separator />
@@ -340,11 +486,25 @@ export function NewOrderDialog({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <Label className="text-sm font-medium">Line items</Label>
-              <Button size="sm" variant="outline" onClick={addLine}>
-                <Plus className="mr-1.5 h-4 w-4" />
-                Add item
-              </Button>
+              {!linesLocked && (
+                <Button size="sm" variant="outline" onClick={addLine}>
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Add item
+                </Button>
+              )}
             </div>
+
+            {linesLocked && (
+              <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-muted-foreground">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                <span>
+                  This order is{" "}
+                  <span className="font-medium">Delivered</span> and applied to
+                  inventory. Move it out of Delivered (set status to Ordered or
+                  Draft) to edit its line items. Header fields stay editable.
+                </span>
+              </div>
+            )}
 
             <div className="space-y-3">
               {lines.map((l, idx) => {
@@ -362,6 +522,7 @@ export function NewOrderDialog({
                         <Select
                           value={l.selection}
                           onValueChange={(v) => onSelectItem(l.key, v)}
+                          disabled={linesLocked}
                         >
                           <SelectTrigger>
                             <SelectValue placeholder="Choose an item…" />
@@ -379,7 +540,7 @@ export function NewOrderDialog({
                           </SelectContent>
                         </Select>
                       </div>
-                      {lines.length > 1 && (
+                      {!linesLocked && lines.length > 1 && (
                         <Button
                           size="icon"
                           variant="ghost"
@@ -409,6 +570,7 @@ export function NewOrderDialog({
                             id={`${l.key}-name`}
                             placeholder="e.g. Glucose reagent"
                             value={l.itemName}
+                            disabled={linesLocked}
                             onChange={(e) =>
                               updateLine(l.key, { itemName: e.target.value })
                             }
@@ -424,6 +586,7 @@ export function NewOrderDialog({
                               onValueChange={(v) =>
                                 updateLine(l.key, { newCategory: v })
                               }
+                              disabled={linesLocked}
                             >
                               <SelectTrigger>
                                 <SelectValue />
@@ -448,6 +611,7 @@ export function NewOrderDialog({
                               id={`${l.key}-loc`}
                               placeholder="e.g. Rack A2"
                               value={l.newLocation}
+                              disabled={linesLocked}
                               onChange={(e) =>
                                 updateLine(l.key, {
                                   newLocation: e.target.value,
@@ -466,6 +630,7 @@ export function NewOrderDialog({
                               id={`${l.key}-sku`}
                               placeholder="optional"
                               value={l.newSku}
+                              disabled={linesLocked}
                               onChange={(e) =>
                                 updateLine(l.key, { newSku: e.target.value })
                               }
@@ -489,6 +654,7 @@ export function NewOrderDialog({
                             type="number"
                             inputMode="decimal"
                             value={l.qty}
+                            disabled={linesLocked}
                             onChange={(e) =>
                               updateLine(l.key, { qty: e.target.value })
                             }
@@ -505,6 +671,7 @@ export function NewOrderDialog({
                             id={`${l.key}-unit`}
                             placeholder="box, pcs…"
                             value={l.unit}
+                            disabled={linesLocked}
                             onChange={(e) =>
                               updateLine(l.key, { unit: e.target.value })
                             }
@@ -523,6 +690,7 @@ export function NewOrderDialog({
                             inputMode="decimal"
                             placeholder="optional"
                             value={l.unitCost}
+                            disabled={linesLocked}
                             onChange={(e) =>
                               updateLine(l.key, { unitCost: e.target.value })
                             }
@@ -550,8 +718,9 @@ export function NewOrderDialog({
           <div className="flex items-start gap-2 rounded-md border border-info/30 bg-info/10 p-3 text-xs text-muted-foreground">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" />
             <span>
-              Set status to <span className="font-medium">Delivered</span> to
-              push these into Inventory automatically — existing items get more
+              Setting status to{" "}
+              <span className="font-medium">Delivered</span> pushes these line
+              items into Inventory automatically — existing items get more
               stock, new items are created.
             </span>
           </div>
@@ -566,7 +735,13 @@ export function NewOrderDialog({
             Cancel
           </Button>
           <Button onClick={submit} disabled={pending}>
-            {pending ? "Creating…" : "Create order"}
+            {pending
+              ? isEdit
+                ? "Saving…"
+                : "Creating…"
+              : isEdit
+                ? "Save changes"
+                : "Create order"}
           </Button>
         </DialogFooter>
       </DialogContent>

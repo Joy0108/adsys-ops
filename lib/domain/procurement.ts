@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, ilike, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
-  departments, itemsMaster, orderItems, purchaseOrders, purchaseRequests, users, vendors,
+  departments, itemsMaster, orderItems, orderPayments, purchaseOrders, purchaseRequests, users, vendors,
 } from "@/lib/db/schema";
 import { writeAudit } from "./audit";
 import { createInventoryItem, receiveStock, reverseStock } from "./inventory";
@@ -53,26 +53,10 @@ export async function updatePurchaseRequestStatus(id: string, status: string, ac
 }
 
 // ---------------------------------------------------------------- vendors
+// (vendor create/update + management stats live in lib/domain/vendors.ts)
 export async function listVendors() {
   const db = await getDb();
   return db.select().from(vendors).orderBy(vendors.name);
-}
-
-export type CreateVendorInput = {
-  name: string; contactPerson?: string | null; phone?: string | null; email?: string | null;
-  city?: string | null; defaultPaymentTerms?: string | null; leadTimeDays?: number | null; notes?: string | null;
-};
-
-export async function createVendor(input: CreateVendorInput, actorId?: string | null) {
-  const db = await getDb();
-  const [row] = await db.insert(vendors).values({
-    name: input.name, contactPerson: input.contactPerson ?? undefined, phone: input.phone ?? undefined,
-    email: input.email ?? undefined, city: input.city ?? undefined,
-    defaultPaymentTerms: input.defaultPaymentTerms ?? undefined,
-    leadTimeDays: input.leadTimeDays ?? undefined, notes: input.notes ?? undefined,
-  }).returning();
-  await writeAudit({ actorId, action: "create", entityType: "vendor", entityId: row.id, after: row });
-  return row;
 }
 
 export async function listItemsMaster(q?: string) {
@@ -96,6 +80,7 @@ export type OrderLineInput = {
 export type CreateOrderInput = {
   poId?: string | null;
   vendorId?: string | null;
+  departmentId?: string | null;
   status?: string; // 'draft' | 'ordered' | 'delivered'
   poDate?: string | null;
   expDelivery?: string | null;
@@ -104,33 +89,45 @@ export type CreateOrderInput = {
   items: OrderLineInput[];
 };
 
-export async function listOrders(filters?: { status?: string }) {
+export async function listOrders(filters?: { status?: string; vendorId?: string }) {
   const db = await getDb();
+  const where = [];
+  if (filters?.status) where.push(eq(purchaseOrders.status, filters.status as any));
+  if (filters?.vendorId) where.push(eq(purchaseOrders.vendorId, filters.vendorId));
   const headers = await db
     .select({
       id: purchaseOrders.id, poId: purchaseOrders.poId, vendorId: purchaseOrders.vendorId,
-      vendorName: vendors.name, poDate: purchaseOrders.poDate, expDelivery: purchaseOrders.expDelivery,
+      vendorName: vendors.name, departmentId: purchaseOrders.departmentId, departmentName: departments.name,
+      poDate: purchaseOrders.poDate, expDelivery: purchaseOrders.expDelivery,
       deliveredOn: purchaseOrders.deliveredOn, status: purchaseOrders.status, paymentTerms: purchaseOrders.paymentTerms,
       pocText: purchaseOrders.pocText, notes: purchaseOrders.notes, appliedToInventory: purchaseOrders.appliedToInventory,
       createdAt: purchaseOrders.createdAt,
     })
     .from(purchaseOrders)
     .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
-    .where(filters?.status ? eq(purchaseOrders.status, filters.status as any) : undefined)
+    .leftJoin(departments, eq(purchaseOrders.departmentId, departments.id))
+    .where(where.length ? and(...where) : undefined)
     .orderBy(desc(purchaseOrders.createdAt), desc(purchaseOrders.poDate));
 
   if (headers.length === 0) return [];
   const ids = headers.map((h) => h.id);
   const lines = await db.select().from(orderItems).where(inArray(orderItems.orderId, ids));
+  const pays = await db.select().from(orderPayments).where(inArray(orderPayments.orderId, ids));
+
   const byOrder = new Map<string, typeof lines>();
   for (const l of lines) {
     if (!byOrder.has(l.orderId)) byOrder.set(l.orderId, [] as any);
     byOrder.get(l.orderId)!.push(l);
   }
+  const paidByOrder = new Map<string, number>();
+  for (const p of pays) paidByOrder.set(p.orderId, (paidByOrder.get(p.orderId) ?? 0) + Number(p.amount));
+
   return headers.map((h) => {
     const its = byOrder.get(h.id) ?? [];
     const total = its.reduce((s, i) => s + (i.qty ?? 0) * Number(i.unitCost ?? 0), 0);
-    return { ...h, items: its, itemCount: its.length, total };
+    const paid = paidByOrder.get(h.id) ?? 0;
+    const remaining = Math.max(0, total - paid);
+    return { ...h, items: its, itemCount: its.length, total, paid, remaining };
   });
 }
 
@@ -140,6 +137,7 @@ export async function createOrder(input: CreateOrderInput, actorId?: string | nu
   const [order] = await db.insert(purchaseOrders).values({
     poId: input.poId ?? undefined,
     vendorId: input.vendorId ?? undefined,
+    departmentId: input.departmentId ?? undefined,
     poDate: input.poDate ?? new Date().toISOString().slice(0, 10),
     expDelivery: input.expDelivery ?? undefined,
     paymentTerms: input.paymentTerms ?? undefined,
@@ -226,8 +224,78 @@ export async function deleteOrder(orderId: string, actorId?: string | null) {
   const db = await getDb();
   const [before] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId));
   if (before?.appliedToInventory) await reverseDelivery(orderId, actorId);
-  await db.delete(purchaseOrders).where(eq(purchaseOrders.id, orderId)); // order_items cascade
+  await db.delete(purchaseOrders).where(eq(purchaseOrders.id, orderId)); // order_items + payments cascade
   await writeAudit({ actorId, action: "delete", entityType: "purchase_order", entityId: orderId, before });
+}
+
+/** Edit an order. Header fields always editable; line items only while NOT yet
+ *  delivered (applied to inventory). Status transitions sync/reverse inventory. */
+export async function updateOrder(orderId: string, input: Partial<CreateOrderInput>, actorId?: string | null) {
+  const db = await getDb();
+  const [before] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId));
+  if (!before) throw new Error("Order not found");
+
+  await db.update(purchaseOrders).set({
+    ...(input.poId !== undefined ? { poId: input.poId ?? null } : {}),
+    ...(input.vendorId !== undefined ? { vendorId: input.vendorId ?? null } : {}),
+    ...(input.departmentId !== undefined ? { departmentId: input.departmentId ?? null } : {}),
+    ...(input.poDate !== undefined ? { poDate: input.poDate ?? null } : {}),
+    ...(input.expDelivery !== undefined ? { expDelivery: input.expDelivery ?? null } : {}),
+    ...(input.paymentTerms !== undefined ? { paymentTerms: input.paymentTerms ?? null } : {}),
+    ...(input.notes !== undefined ? { notes: input.notes ?? null } : {}),
+  }).where(eq(purchaseOrders.id, orderId));
+
+  // replace line items only when the order hasn't been applied to inventory
+  if (input.items && !before.appliedToInventory) {
+    await db.delete(orderItems).where(eq(orderItems.orderId, orderId));
+    for (const it of input.items) {
+      await db.insert(orderItems).values({
+        orderId, inventoryItemId: it.inventoryItemId ?? undefined, itemName: it.itemName,
+        qty: it.qty ?? 1, unit: it.unit ?? undefined,
+        unitCost: it.unitCost != null ? String(it.unitCost) : undefined,
+        newCategory: it.newCategory ?? undefined, newLocation: it.newLocation ?? undefined,
+        newSku: it.newSku ?? undefined, createdInventory: false,
+      });
+    }
+  }
+
+  // status transition (after items are in place so delivery applies the new lines)
+  if (input.status && input.status !== before.status) {
+    if (input.status === "delivered" && !before.appliedToInventory) await applyDelivery(orderId, actorId);
+    if (input.status !== "delivered" && before.appliedToInventory) await reverseDelivery(orderId, actorId);
+    await db.update(purchaseOrders).set({ status: input.status as any }).where(eq(purchaseOrders.id, orderId));
+  }
+
+  const [after] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId));
+  await writeAudit({ actorId, action: "update", entityType: "purchase_order", entityId: orderId, before, after });
+  return after;
+}
+
+// ---------------------------------------------------------------- payments
+export async function listOrderPayments(orderId: string) {
+  const db = await getDb();
+  return db.select().from(orderPayments).where(eq(orderPayments.orderId, orderId)).orderBy(desc(orderPayments.paidOn));
+}
+
+/** Record a dated installment payment against an order (never a typed running total). */
+export async function addOrderPayment(
+  input: { orderId: string; paidOn: string; amount: number; note?: string | null },
+  actorId?: string | null,
+) {
+  if (!(input.amount > 0)) throw new Error("Payment amount must be positive.");
+  const db = await getDb();
+  const [row] = await db.insert(orderPayments).values({
+    orderId: input.orderId, paidOn: input.paidOn, amount: String(input.amount.toFixed(2)),
+    note: input.note ?? undefined, createdById: actorId ?? undefined,
+  }).returning();
+  await writeAudit({ actorId, action: "create", entityType: "order_payment", entityId: row.id, after: row });
+  return row;
+}
+
+export async function deleteOrderPayment(id: string, actorId?: string | null) {
+  const db = await getDb();
+  await db.delete(orderPayments).where(eq(orderPayments.id, id));
+  await writeAudit({ actorId, action: "delete", entityType: "order_payment", entityId: id });
 }
 
 export async function procurementStats() {
@@ -251,5 +319,11 @@ export async function procurementStats() {
     .sort((a, b) => b.value - a.value)
     .slice(0, 6);
 
-  return { pendingRequests, activeOrders, delivered, totalSpend, topVendors, totalOrders: orders.length, totalRequests: prs.length };
+  const totalPaid = orders.reduce((s, o) => s + (o.status === "cancelled" ? 0 : o.paid), 0);
+  const pendingPayments = orders.reduce((s, o) => s + (o.status === "cancelled" ? 0 : o.remaining), 0);
+
+  return {
+    pendingRequests, activeOrders, delivered, totalSpend, topVendors,
+    totalOrders: orders.length, totalRequests: prs.length, totalPaid, pendingPayments,
+  };
 }

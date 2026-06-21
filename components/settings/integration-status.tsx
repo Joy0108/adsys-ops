@@ -106,10 +106,11 @@ export function IntegrationStatus({ env }: { env: IntegrationEnv }) {
         <ServerOff className="mt-0.5 h-4 w-4 shrink-0" />
         <p className="text-xs leading-relaxed">
           <span className="font-medium text-foreground">
-            Self-contained — no Slack or external AI required.
+            Adsys Ops is self-contained.
           </span>{" "}
-          All operations happen in-app: every task, request, order and stock
-          movement is entered and tracked right here.
+          There are no external integrations to configure — every task, request,
+          order, payment and stock movement is entered and tracked directly
+          in-app.
         </p>
       </div>
     </div>

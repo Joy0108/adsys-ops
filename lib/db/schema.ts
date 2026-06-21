@@ -144,6 +144,11 @@ export const vendors = pgTable("vendors", {
   defaultPaymentTerms: text("default_payment_terms"),
   leadTimeDays: integer("lead_time_days"),
   notes: text("notes"),
+  // vendor management
+  status: text("status").default("active").notNull(), // active | onboarding | inactive
+  onboardedOn: date("onboarded_on"),
+  certifications: text("certifications"),
+  rating: integer("rating"), // 1..5
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -180,6 +185,7 @@ export const purchaseOrders = pgTable("purchase_orders", {
   id: uuid("id").defaultRandom().primaryKey(),
   poId: text("po_id"), // optional, variable — user fills it or leaves blank
   vendorId: uuid("vendor_id").references(() => vendors.id),
+  departmentId: uuid("department_id").references(() => departments.id), // for expense attribution
   poDate: date("po_date"),
   paymentTerms: text("payment_terms"),
   pocId: uuid("poc_id").references(() => users.id),
@@ -213,6 +219,19 @@ export const orderItems = pgTable("order_items", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+// dated installment payments against an order (sum = amount paid so far)
+export const orderPayments = pgTable("order_payments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orderId: uuid("order_id")
+    .references(() => purchaseOrders.id, { onDelete: "cascade" })
+    .notNull(),
+  paidOn: date("paid_on").notNull(),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  note: text("note"),
+  createdById: uuid("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 // ============================================================================
 // Inventory — rack based (Combined_Inventory_Abhishek.xlsx)
 // ============================================================================
@@ -221,6 +240,7 @@ export const inventoryItems = pgTable("inventory_items", {
   sku: text("sku"),
   name: text("name").notNull(),
   category: text("category"), // Bio Chem | Lab Component | Test Kit
+  departmentId: uuid("department_id").references(() => departments.id),
   location: text("location"), // Rack 1 / Shelf 2 ...
   unit: text("unit"),
   packSize: text("pack_size"),
@@ -270,6 +290,20 @@ export const attachments = pgTable("attachments", {
   sizeBytes: integer("size_bytes"),
   dataUrl: text("data_url").notNull(),
   uploadedById: uuid("uploaded_by_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ============================================================================
+// Cash / funds — for the financial dashboard. Net balance = sum(cash_entries)
+// minus total order payments. amount is signed (positive = funds in).
+// ============================================================================
+export const cashEntries = pgTable("cash_entries", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  entryDate: date("entry_date").notNull(),
+  amount: numeric("amount", { precision: 16, scale: 2 }).notNull(),
+  kind: text("kind").default("funds").notNull(), // funds | inflow | adjustment
+  note: text("note"),
+  createdById: uuid("created_by_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -342,8 +376,13 @@ export const purchaseOrdersRelations = relations(purchaseOrders, ({ one, many })
     fields: [purchaseOrders.vendorId],
     references: [vendors.id],
   }),
+  department: one(departments, {
+    fields: [purchaseOrders.departmentId],
+    references: [departments.id],
+  }),
   poc: one(users, { fields: [purchaseOrders.pocId], references: [users.id] }),
   items: many(orderItems),
+  payments: many(orderPayments),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
@@ -354,6 +393,13 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   inventoryItem: one(inventoryItems, {
     fields: [orderItems.inventoryItemId],
     references: [inventoryItems.id],
+  }),
+}));
+
+export const orderPaymentsRelations = relations(orderPayments, ({ one }) => ({
+  order: one(purchaseOrders, {
+    fields: [orderPayments.orderId],
+    references: [purchaseOrders.id],
   }),
 }));
 
@@ -382,6 +428,13 @@ export const inventoryAlertsRelations = relations(inventoryAlerts, ({ one }) => 
   }),
 }));
 
+export const inventoryItemsRelations = relations(inventoryItems, ({ one }) => ({
+  department: one(departments, {
+    fields: [inventoryItems.departmentId],
+    references: [departments.id],
+  }),
+}));
+
 // Convenience: a single object for migrations/introspection
 export const schema = {
   departments,
@@ -393,10 +446,12 @@ export const schema = {
   purchaseRequests,
   purchaseOrders,
   orderItems,
+  orderPayments,
   inventoryItems,
   stockMovements,
   inventoryAlerts,
   attachments,
+  cashEntries,
   auditLog,
 };
 
@@ -411,7 +466,9 @@ export type ItemMaster = typeof itemsMaster.$inferSelect;
 export type PurchaseRequest = typeof purchaseRequests.$inferSelect;
 export type PurchaseOrder = typeof purchaseOrders.$inferSelect;
 export type OrderItem = typeof orderItems.$inferSelect;
+export type OrderPayment = typeof orderPayments.$inferSelect;
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 export type StockMovement = typeof stockMovements.$inferSelect;
 export type InventoryAlert = typeof inventoryAlerts.$inferSelect;
 export type Attachment = typeof attachments.$inferSelect;
+export type CashEntry = typeof cashEntries.$inferSelect;

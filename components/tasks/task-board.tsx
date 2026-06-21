@@ -40,8 +40,9 @@ import {
 } from "@/components/ui/tooltip";
 import { PriorityBadge } from "@/components/shared/badges";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ExportCsvButton } from "@/components/shared/export-csv-button";
 import { cn, initials } from "@/lib/utils";
-import { WORK_STATUS } from "@/lib/domain/labels";
+import { WORK_STATUS, PRIORITY } from "@/lib/domain/labels";
 import type { WorkItemView } from "@/lib/domain/work-items";
 import { TaskStatusSelect } from "@/components/tasks/task-status-select";
 import { deleteTaskAction } from "@/app/(app)/tasks/actions";
@@ -265,6 +266,26 @@ export function TaskBoard({
 
   const totalVisible = allItems.length;
 
+  // Flatten every group (unfiltered) into rows for CSV export.
+  const exportRows = React.useMemo(
+    () =>
+      groups.flatMap((g) =>
+        g.items.map((it) => ({
+          title: it.title,
+          department: g.departmentName,
+          assignees:
+            it.assignees.length > 0
+              ? it.assignees.map((a) => a.name).join("; ")
+              : fallbackOwner(it),
+          priority: PRIORITY[it.priority]?.label ?? it.priority,
+          status: WORK_STATUS[it.status]?.label ?? it.status,
+          dueDate: it.dueDate ?? "",
+          delayDays: it.delayDays ?? 0,
+        })),
+      ),
+    [groups],
+  );
+
   function toggle(key: string) {
     setCollapsed((c) => ({ ...c, [key]: !c[key] }));
   }
@@ -297,21 +318,37 @@ export function TaskBoard({
           </Select>
         </div>
 
-        <Tabs
-          value={view}
-          onValueChange={(v) => setView(v as "list" | "kanban")}
-        >
-          <TabsList>
-            <TabsTrigger value="list" className="gap-1.5">
-              <Rows3 className="h-3.5 w-3.5" />
-              List
-            </TabsTrigger>
-            <TabsTrigger value="kanban" className="gap-1.5">
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Kanban
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex items-center gap-2">
+          <ExportCsvButton
+            filename="tasks"
+            columns={[
+              { key: "title", label: "Title" },
+              { key: "department", label: "Department" },
+              { key: "assignees", label: "Assignees" },
+              { key: "priority", label: "Priority" },
+              { key: "status", label: "Status" },
+              { key: "dueDate", label: "Due date" },
+              { key: "delayDays", label: "Delay days" },
+            ]}
+            rows={exportRows}
+          />
+
+          <Tabs
+            value={view}
+            onValueChange={(v) => setView(v as "list" | "kanban")}
+          >
+            <TabsList>
+              <TabsTrigger value="list" className="gap-1.5">
+                <Rows3 className="h-3.5 w-3.5" />
+                List
+              </TabsTrigger>
+              <TabsTrigger value="kanban" className="gap-1.5">
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Kanban
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
       </div>
 
       {totalVisible === 0 ? (

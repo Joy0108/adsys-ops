@@ -11,6 +11,9 @@ import {
   MapPin,
   Clock,
   Pencil,
+  ArrowUp,
+  ArrowDown,
+  ChevronsUpDown,
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
@@ -25,12 +28,21 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ExpiryBadge, AlertTypeBadge } from "@/components/shared/badges";
+import { ExportCsvButton } from "@/components/shared/export-csv-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/utils";
 import {
   ItemDialog,
   type ItemDialogItem,
+  type DepartmentOption,
 } from "@/components/inventory/item-dialog";
 import { resolveAlertAction } from "@/app/(app)/inventory/actions";
 
@@ -41,6 +53,8 @@ export type InventoryItemRow = {
   sku: string | null;
   name: string;
   category: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
   location: string | null;
   unit: string | null;
   packSize: string | null;
@@ -72,6 +86,11 @@ const SEVERITY_DOT: Record<string, string> = {
   low: "bg-info",
 };
 
+const ALL_DEPTS = "__all__";
+
+type SortKey = "name" | "onHand" | "expiry" | "category" | "department";
+type SortDir = "asc" | "desc";
+
 // Rank for sorting: critical expiry & low stock float to the top.
 function itemRank(i: InventoryItemRow): number {
   let r = 0;
@@ -81,12 +100,38 @@ function itemRank(i: InventoryItemRow): number {
   return r;
 }
 
+// Smaller = closer to expiry (so ascending puts critical first).
+const EXPIRY_ORDER: Record<ExpiryTier, number> = {
+  red: 0,
+  amber: 1,
+  green: 2,
+  none: 3,
+};
+
+function compareBy(key: SortKey, a: InventoryItemRow, b: InventoryItemRow): number {
+  switch (key) {
+    case "name":
+      return a.name.localeCompare(b.name);
+    case "onHand":
+      return a.onHand - b.onHand;
+    case "expiry":
+      return EXPIRY_ORDER[a.expiry] - EXPIRY_ORDER[b.expiry];
+    case "category":
+      return (a.category ?? "").localeCompare(b.category ?? "");
+    case "department":
+      return (a.departmentName ?? "").localeCompare(b.departmentName ?? "");
+    default:
+      return 0;
+  }
+}
+
 function toDialogItem(i: InventoryItemRow): ItemDialogItem {
   return {
     id: i.id,
     name: i.name,
     sku: i.sku,
     category: i.category,
+    departmentId: i.departmentId,
     location: i.location,
     unit: i.unit,
     packSize: i.packSize,
@@ -100,33 +145,99 @@ export function InventoryTabs({
   items,
   alerts,
   categories,
+  departments,
   defaultTab = "items",
   defaultCategory = null,
+  defaultDepartment = null,
 }: {
   items: InventoryItemRow[];
   alerts: AlertRow[];
   categories: string[];
+  departments: DepartmentOption[];
   defaultTab?: "items" | "alerts";
   defaultCategory?: string | null;
+  defaultDepartment?: string | null;
 }) {
   const [tab, setTab] = React.useState<string>(defaultTab);
   const [query, setQuery] = React.useState("");
   const [category, setCategory] = React.useState<string | null>(defaultCategory);
+  const [department, setDepartment] = React.useState<string>(
+    defaultDepartment ?? ALL_DEPTS,
+  );
+  // null sortKey = default "low / critical first" ranking.
+  const [sortKey, setSortKey] = React.useState<SortKey | null>(null);
+  const [sortDir, setSortDir] = React.useState<SortDir>("asc");
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  }
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items
+    const base = items
       .filter((i) => (category ? i.category === category : true))
+      .filter((i) =>
+        department === ALL_DEPTS ? true : i.departmentId === department,
+      )
       .filter((i) =>
         q
           ? i.name.toLowerCase().includes(q) ||
             (i.sku ?? "").toLowerCase().includes(q) ||
-            (i.location ?? "").toLowerCase().includes(q)
+            (i.location ?? "").toLowerCase().includes(q) ||
+            (i.departmentName ?? "").toLowerCase().includes(q)
           : true,
       )
-      .slice()
-      .sort((a, b) => itemRank(a) - itemRank(b) || a.name.localeCompare(b.name));
-  }, [items, query, category]);
+      .slice();
+
+    if (sortKey === null) {
+      // Default: low / critical first, then name.
+      return base.sort(
+        (a, b) => itemRank(a) - itemRank(b) || a.name.localeCompare(b.name),
+      );
+    }
+
+    const dir = sortDir === "asc" ? 1 : -1;
+    return base.sort(
+      (a, b) => compareBy(sortKey, a, b) * dir || a.name.localeCompare(b.name),
+    );
+  }, [items, query, category, department, sortKey, sortDir]);
+
+  const csvColumns = [
+    { key: "name", label: "Name", get: (r: InventoryItemRow) => r.name },
+    { key: "sku", label: "SKU", get: (r: InventoryItemRow) => r.sku ?? "" },
+    {
+      key: "category",
+      label: "Category",
+      get: (r: InventoryItemRow) => r.category ?? "",
+    },
+    {
+      key: "department",
+      label: "Department",
+      get: (r: InventoryItemRow) => r.departmentName ?? "",
+    },
+    {
+      key: "location",
+      label: "Location",
+      get: (r: InventoryItemRow) => r.location ?? "",
+    },
+    { key: "onHand", label: "On hand", get: (r: InventoryItemRow) => r.onHand },
+    {
+      key: "reorderLevel",
+      label: "Reorder",
+      get: (r: InventoryItemRow) => r.reorderLevel ?? "",
+    },
+    {
+      key: "expiryDate",
+      label: "Expiry",
+      get: (r: InventoryItemRow) => r.expiryDate ?? "",
+    },
+    { key: "unit", label: "Unit", get: (r: InventoryItemRow) => r.unit ?? "" },
+  ];
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="w-full">
@@ -151,25 +262,47 @@ export function InventoryTabs({
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search items, SKU or location…"
+                placeholder="Search items, SKU, location or department…"
                 className="pl-8"
               />
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <CategoryChip
-                label="All"
-                active={category === null}
-                onClick={() => setCategory(null)}
-              />
-              {categories.map((c) => (
-                <CategoryChip
-                  key={c}
-                  label={c}
-                  active={category === c}
-                  onClick={() => setCategory(c)}
-                />
-              ))}
-            </div>
+
+            <Select
+              value={category ?? ALL_DEPTS}
+              onValueChange={(v) => setCategory(v === ALL_DEPTS ? null : v)}
+            >
+              <SelectTrigger className="w-[170px]">
+                <SelectValue placeholder="All categories" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_DEPTS}>All categories</SelectItem>
+                {categories.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={department} onValueChange={setDepartment}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="All departments" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_DEPTS}>All departments</SelectItem>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <ExportCsvButton
+              filename="inventory"
+              columns={csvColumns}
+              rows={filtered}
+            />
           </div>
 
           {filtered.length === 0 ? (
@@ -177,20 +310,51 @@ export function InventoryTabs({
               <EmptyState
                 icon={<Package className="h-6 w-6" />}
                 title="No items match"
-                description="Try a different search or clear the category filter."
+                description="Try a different search or clear the filters."
               />
             </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Item</TableHead>
+                  <SortableHead
+                    label="Item"
+                    sortKey="name"
+                    activeKey={sortKey}
+                    dir={sortDir}
+                    onSort={toggleSort}
+                  />
+                  <SortableHead
+                    label="Department"
+                    sortKey="department"
+                    activeKey={sortKey}
+                    dir={sortDir}
+                    onSort={toggleSort}
+                  />
                   <TableHead>Location</TableHead>
-                  <TableHead className="text-right">On hand</TableHead>
+                  <SortableHead
+                    label="On hand"
+                    sortKey="onHand"
+                    activeKey={sortKey}
+                    dir={sortDir}
+                    onSort={toggleSort}
+                    align="right"
+                  />
                   <TableHead className="text-right">Reorder at</TableHead>
-                  <TableHead>Expiry</TableHead>
-                  <TableHead>Pack</TableHead>
-                  <TableHead>Category</TableHead>
+                  <SortableHead
+                    label="Expiry"
+                    sortKey="expiry"
+                    activeKey={sortKey}
+                    dir={sortDir}
+                    onSort={toggleSort}
+                  />
+                  <SortableHead
+                    label="Category"
+                    sortKey="category"
+                    activeKey={sortKey}
+                    dir={sortDir}
+                    onSort={toggleSort}
+                  />
                   <TableHead className="w-0 text-right">Edit</TableHead>
                 </TableRow>
               </TableHeader>
@@ -203,6 +367,13 @@ export function InventoryTabs({
                         <div className="font-mono text-[11px] text-muted-foreground">
                           {i.sku}
                         </div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {i.departmentName ? (
+                        <Badge variant="muted">{i.departmentName}</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
@@ -226,11 +397,6 @@ export function InventoryTabs({
                     <TableCell>
                       <ExpiryBadge date={i.expiryDate} />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {i.packSize || i.unit
-                        ? [i.packSize, i.unit].filter(Boolean).join(" · ")
-                        : "—"}
-                    </TableCell>
                     <TableCell>
                       {i.category ? (
                         <Badge variant="muted">{i.category}</Badge>
@@ -241,6 +407,7 @@ export function InventoryTabs({
                     <TableCell className="text-right">
                       <ItemDialog
                         item={toDialogItem(i)}
+                        departments={departments}
                         trigger={
                           <Button
                             variant="ghost"
@@ -281,28 +448,45 @@ export function InventoryTabs({
   );
 }
 
-function CategoryChip({
+function SortableHead({
   label,
-  active,
-  onClick,
+  sortKey,
+  activeKey,
+  dir,
+  onSort,
+  align = "left",
 }: {
   label: string;
-  active: boolean;
-  onClick: () => void;
+  sortKey: SortKey;
+  activeKey: SortKey | null;
+  dir: SortDir;
+  onSort: (key: SortKey) => void;
+  align?: "left" | "right";
 }) {
+  const active = activeKey === sortKey;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-        active
-          ? "border-transparent bg-primary text-primary-foreground"
-          : "bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-      )}
-    >
-      {label}
-    </button>
+    <TableHead className={align === "right" ? "text-right" : undefined}>
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={cn(
+          "inline-flex items-center gap-1 transition-colors hover:text-foreground",
+          align === "right" && "flex-row-reverse",
+          active ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {label}
+        {active ? (
+          dir === "asc" ? (
+            <ArrowUp className="h-3.5 w-3.5" />
+          ) : (
+            <ArrowDown className="h-3.5 w-3.5" />
+          )
+        ) : (
+          <ChevronsUpDown className="h-3.5 w-3.5 opacity-50" />
+        )}
+      </button>
+    </TableHead>
   );
 }
 

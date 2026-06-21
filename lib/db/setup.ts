@@ -7,6 +7,7 @@
  */
 import "dotenv/config";
 import * as schema from "./schema";
+import { PGLITE_DIR } from "./pglite-dir";
 
 const MODE =
   (process.env.APP_DB_MODE as "local" | "cloud" | undefined) ??
@@ -28,10 +29,9 @@ async function main() {
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
     const { migrate } = await import("drizzle-orm/pglite/migrator");
-    const dir = process.env.PGLITE_DIR ?? `${process.cwd()}/.pgdata`;
-    const client = new PGlite(dir);
+    const client = new PGlite(PGLITE_DIR);
     const db = drizzle(client, { schema });
-    console.log(`Applying migrations to local PGlite at ${dir}…`);
+    console.log(`Applying migrations to local PGlite at ${PGLITE_DIR}…`);
     await migrate(db, { migrationsFolder: "./drizzle" });
     await client.close();
   }

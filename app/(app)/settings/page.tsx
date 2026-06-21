@@ -1,6 +1,6 @@
-import { Server, Users, Info, ShieldCheck } from "lucide-react";
+import { Server, Users, Info, ShieldCheck, Building2 } from "lucide-react";
 import { getCurrentUser, listUsers } from "@/lib/auth/session";
-import { listDepartments } from "@/lib/domain/lookups";
+import { listDepartmentsFull } from "@/lib/domain/departments";
 import { PageHeader } from "@/components/shell/page-header";
 import {
   Card,
@@ -14,6 +14,7 @@ import {
   IntegrationStatus,
   type IntegrationEnv,
 } from "@/components/settings/integration-status";
+import { DepartmentsManager } from "@/components/settings/departments-manager";
 import { TeamTable } from "@/components/settings/team-table";
 
 export const metadata = {
@@ -24,7 +25,7 @@ export default async function SettingsPage() {
   const [current, users, departments] = await Promise.all([
     getCurrentUser(),
     listUsers(),
-    listDepartments(),
+    listDepartmentsFull(),
   ]);
 
   // Read the environment on the server — this is the go-live checklist.
@@ -33,6 +34,12 @@ export default async function SettingsPage() {
   const authMode = process.env.AUTH_MODE ?? "dev";
 
   const env: IntegrationEnv = { dbMode, authMode };
+
+  const deptRows = departments.map((d) => ({
+    id: d.id,
+    name: d.name,
+    color: d.color,
+  }));
 
   const members = users.map((u) => ({
     id: u.id,
@@ -46,7 +53,7 @@ export default async function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Your environment, team & roles, and how Adsys Ops is wired together."
+        description="Your environment, departments, team & roles, and how Adsys Ops is wired together."
       />
 
       {/* 1) Environment */}
@@ -66,7 +73,29 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* 2) Team & Roles */}
+      {/* 2) Departments */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-muted-foreground" />
+              <CardTitle>Departments</CardTitle>
+            </div>
+            <Badge variant="muted">
+              {deptRows.length} {deptRows.length === 1 ? "department" : "departments"}
+            </Badge>
+          </div>
+          <CardDescription>
+            Create and color-code the teams that work, orders, payments and stock
+            are attributed to.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <DepartmentsManager departments={deptRows} />
+        </CardContent>
+      </Card>
+
+      {/* 3) Team & Roles */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -88,7 +117,7 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* 3) About */}
+      {/* 4) About */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
@@ -100,8 +129,8 @@ export default async function SettingsPage() {
           <p>
             <span className="font-medium text-foreground">Adsys Ops</span> is the
             operations cockpit for Adsys MedTech — replacing scattered
-            spreadsheets and chat threads with one place for work items,
-            procurement and inventory.
+            spreadsheets with one place for work items, procurement, inventory
+            and finance.
           </p>
           <p>
             It runs entirely on a{" "}
@@ -115,18 +144,11 @@ export default async function SettingsPage() {
           <div className="flex items-start gap-2 rounded-lg border bg-accent/30 p-3 text-foreground">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <p className="text-xs leading-relaxed">
-              <span className="font-medium">No Slack, no external AI.</span> Those
-              integrations have been removed — data is entered directly in-app,
+              <span className="font-medium">Everything happens in-app.</span> No
+              external integrations to wire up — data is entered directly here,
               so there is nothing extra to configure and nothing to go down.
             </p>
           </div>
-          <p className="text-xs">
-            Departments configured:{" "}
-            {departments.length > 0
-              ? departments.map((d) => d.name).join(", ")
-              : "none yet"}
-            .
-          </p>
         </CardContent>
       </Card>
     </div>

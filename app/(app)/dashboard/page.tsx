@@ -1,11 +1,16 @@
+import Link from "next/link";
 import { format } from "date-fns";
 import {
   AlertTriangle,
+  ArrowUpRight,
+  BadgeIndianRupee,
   CheckSquare,
+  Clock,
   IndianRupee,
   PackageMinus,
   ShoppingCart,
   Truck,
+  Wallet,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDashboardSummary } from "@/lib/domain/dashboard";
@@ -36,8 +41,8 @@ export default async function DashboardPage() {
         description={`Here's your operations snapshot for ${today}.`}
       />
 
-      {/* Stat grid */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {/* Stat grid — two balanced rows of four */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         <StatCard
           label="Open tasks"
           value={work.open}
@@ -85,7 +90,50 @@ export default async function DashboardPage() {
           tone="success"
           icon={<IndianRupee className="h-4 w-4" />}
         />
+        <StatCard
+          label="Total paid"
+          value={formatINR(proc.totalPaid)}
+          hint={
+            proc.totalSpend > 0
+              ? `${Math.round((proc.totalPaid / proc.totalSpend) * 100)}% of spend settled`
+              : "No payments yet"
+          }
+          icon={<Wallet className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Pending payments"
+          value={formatINR(proc.pendingPayments)}
+          hint={
+            proc.pendingPayments > 0
+              ? "Outstanding to vendors"
+              : "Nothing outstanding"
+          }
+          tone="warning"
+          icon={<BadgeIndianRupee className="h-4 w-4" />}
+        />
       </div>
+
+      {/* Cashflow hint */}
+      <Link
+        href="/finance"
+        className="group flex items-center gap-3 rounded-xl border bg-card px-4 py-3 transition-colors hover:bg-accent/50"
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <Clock className="h-4 w-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-foreground">
+            {formatINR(proc.pendingPayments)} pending across active orders
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Open Finance for the full cashflow — payments, cash entries and dues.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
+          View finance
+          <ArrowUpRight className="h-3.5 w-3.5" />
+        </span>
+      </Link>
 
       {/* Charts */}
       <DashboardCharts
