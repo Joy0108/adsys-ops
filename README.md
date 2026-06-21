@@ -1,66 +1,84 @@
 # Adsys Ops
 
-AI-powered operations command center for **Adsys MedTech** — tasks, procurement, inventory and approvals, driven by **Slack + manual entry**. Replaces the spreadsheet stack (Task Board, rack inventory, Zoho-aligned procurement) with one easy, self-updating system.
+A **self-contained** operations command center for **Adsys MedTech** — tasks, procurement, inventory, vendor management and finance, all connected end to end. Replaces the old spreadsheet stack (Task Board, rack inventory, Zoho-aligned procurement, cashflow) with one easy app where data is entered directly in-app.
 
-> Full product plan & architecture: see [PLAN.md](PLAN.md).
+> No Slack and no external AI/API are required — everything runs in-app.
+> Design & architecture notes: [PLAN.md](PLAN.md).
 
 ## Stack (all free-tier)
 
-- **Next.js 15** (App Router) + **TypeScript** + **Tailwind** + shadcn-style UI
-- **Drizzle ORM** on **Postgres** — local dev uses embedded **PGlite** (no account), production uses **Supabase**
-- **AI Operations Engine** — rule-based extractor offline, **Google Gemini** free tier when keyed, **Claude** later (one-line switch)
-- **Slack** — Events API + interactive buttons, plus a built-in local simulator
+- **Next.js 15** (App Router) + **TypeScript** + **Tailwind** + shadcn-style UI, dark/light, ⌘K palette
+- **Drizzle ORM** on **Postgres** — local dev uses embedded **PGlite** (no account/Docker), production uses **Supabase**
 - Charts via **Recharts**, data via **TanStack Query**
+- Deploys on **Vercel** (free) + **Supabase** (free)
+
+## Modules
+
+| Module | What it does |
+|---|---|
+| **Dashboard** | Executive overview: open/delayed tasks, active orders, low stock, total spend, **total paid & pending payments**, computed risk insights |
+| **Tasks** | Grouped-by-department board + Kanban; **multiple tasks at once**, **multiple assignees**, status, due/delay; CSV export |
+| **Procurement** | **Requests** (with file attachments) → **Orders**. Orders are editable, one row per PO with items **clubbed** inside, **dated installment payments** (paid / remaining), and **Delivered auto-syncs Inventory** |
+| **Inventory** | Rack stock, reorder levels, expiry tiers; **filter by category & department**, sort, edit/create items, log withdrawals; CSV export |
+| **Vendors** | Vendor management: per-vendor delivered vs pending orders, **outstanding owed**, attachments (quotations/negotiations), onboarding & certifications, **lead-time trend** |
+| **Finance** | Cashflow: add **funds → live net balance**, **month picker** showing expenses **by department** from the **actual installments paid** that month, charts; CSV export |
+| **Insights** | Operational risks computed in plain code (overdue tasks, low stock, requests awaiting review, stalled orders, expiring stock) — no AI |
+| **Settings** | Environment status, **department add/edit**, team & roles |
+
+### How it connects
+Post a requirement → **Request** → create an **Order** (line items from inventory or new) → mark **Delivered** (inventory updates itself) → record **payments** as dated installments → **Finance** (month + department) and **Vendor outstanding** update from those same payments. One connected loop.
 
 ## Run it locally (zero accounts needed)
 
 ```bash
-npm install            # already done if node_modules exists
-npm run setup          # create the schema in local PGlite (.pgdata)
-npm run db:seed        # load the real Adsys sample data (94 tasks, 100 POs, 58 inventory items)
+npm install            # once
+npm run setup          # create the schema in the local embedded DB
+npm run db:seed        # load sample data (synthetic; your real data stays local)
 npm run dev            # http://localhost:3000
 ```
 
-Open http://localhost:3000 → it redirects to the Dashboard. Use the **user switcher** (top-right) to try every role. Go to **Insights → Slack Inbox** to simulate a Slack message and watch it become a structured record.
+Open http://localhost:3000 → it lands on the Dashboard. Use the **user switcher** (top-right) to try every role. The local database is stored **outside the project folder** (in the OS temp dir) so a cloud-sync client (OneDrive/Dropbox) can't lock or corrupt it.
 
-### Useful scripts
+### Scripts
 | Script | What |
 |---|---|
-| `npm run setup` | apply migrations (local PGlite or cloud, per `APP_DB_MODE`) |
-| `npm run db:seed` | (re)seed the sample data |
+| `npm run setup` | apply migrations (local PGlite, or cloud when `APP_DB_MODE=cloud`) |
+| `npm run db:seed` | (re)seed sample data |
 | `npm run db:generate` | regenerate SQL migrations after a schema change |
-| `python scripts/extract_seed.py` | re-extract `lib/db/seed-data.json` from the spreadsheets |
+| `python scripts/extract_seed.py` | re-extract `lib/db/seed-data.json` from the real spreadsheets (kept local, gitignored) |
 
 ## Going live (free) — the only things needed from you
 
-Everything below is optional; the app fully works without it. Add each block to `.env.local` (copy from `.env.example`) when ready.
+Everything below is optional; the app fully works without it. Copy `.env.example` to `.env.local` and fill in when ready.
 
-1. **Database → Supabase** (free): create a project, copy the connection string to `DATABASE_URL`, set `APP_DB_MODE=cloud`, run `npm run setup && npm run db:seed`.
-2. **AI → Gemini** (free): get a key at https://aistudio.google.com, set `GEMINI_API_KEY` and `AI_PROVIDER=gemini`. (Later: `AI_PROVIDER=claude` + `ANTHROPIC_API_KEY` + `npm i @anthropic-ai/sdk`.)
-3. **Auth → Google/Slack login**: set `AUTH_MODE=supabase` + the Supabase URL/keys.
-4. **Slack** (free app at https://api.slack.com/apps): set `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, and `SLACK_CHANNEL_MAP`. Point Event Subscriptions at `/api/slack/events` and Interactivity at `/api/slack/actions`.
-5. **Deploy**: push to GitHub → import into Vercel (free). Set the same env vars there.
+1. **Database → Supabase** (free): create a project, put the connection string in `DATABASE_URL`, set `APP_DB_MODE=cloud`, then run `npm run setup && npm run db:seed`.
+2. **Auth → Google/Slack login**: set `AUTH_MODE=supabase` plus the Supabase URL/keys (otherwise the built-in dev user-switcher is used).
+3. **Deploy**: push to GitHub → import into Vercel (free) → set the same env vars there.
 
-The current integration status is always visible in-app under **Settings → Integrations & Environment**.
+Current integration status is always visible in-app under **Settings → Environment**.
 
 ## Project layout
 
 ```
 app/
-  (app)/            dashboard, tasks, procurement, inventory, approvals, insights, settings
-  api/slack/        events + actions webhooks
-  api/sim/          local Slack simulator endpoint
+  (app)/            dashboard, tasks, procurement, inventory, vendors, finance, insights, settings
+  api/attachments/  serves uploaded files (data-url store)
 components/
   ui/               shadcn-style primitives
-  shared/           badges, stat cards, page header, empty state
+  shared/           badges, stat cards, page header, empty state, CSV export button
   shell/            sidebar, topbar, command palette
   <module>/         per-feature components
 lib/
-  db/               drizzle schema, dual driver, setup, seed (+ seed-data.json)
-  domain/           read/write business logic (used by UI + AI)
-  ai/               provider interface (rules/gemini/claude), engine, prompts
-  slack/            router, signature verify, cards, client
-  auth/             session, RBAC, dev switcher
+  db/               drizzle schema, dual driver (PGlite/Supabase), setup, seed, pglite-dir
+  domain/           business logic: work-items, procurement, inventory, vendors, finance,
+                    departments, attachments, insights, dashboard, lookups, audit
+  auth/             session, RBAC, dev user switcher
+  csv.ts            CSV builder
 scripts/            extract_seed.py
-Old_unorganised _data/   the original spreadsheets (reference only)
+Old_unorganised _data/   the original spreadsheets (reference only, gitignored)
 ```
+
+## Notes
+- **Auth (dev):** the user-switcher lets you act as any seeded teammate to test the permission model (admin/manager/procurement/inventory/finance/member).
+- **Money:** stored as exact numerics; the Finance month view sums the **installments actually paid** that month (not order totals), so monthly/department expense reports stay accurate.
+- **Attachments:** stored in-app as data URLs and served at `/api/attachments/<id>` — no external storage.
