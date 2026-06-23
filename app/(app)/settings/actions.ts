@@ -7,6 +7,12 @@ import {
   updateDepartment,
   deleteDepartment,
 } from "@/lib/domain/departments";
+import { setCanApprove } from "@/lib/domain/users";
+import {
+  addRecipient,
+  removeRecipient,
+  toggleRecipient,
+} from "@/lib/domain/notifications";
 import { can } from "@/lib/auth/rbac";
 
 // Departments feed task/inventory/procurement/finance attribution, so changes
@@ -110,5 +116,88 @@ export async function deleteDepartmentAction(input: { id: string }) {
           ? "This department is still in use and cannot be deleted."
           : "Could not delete department.",
     };
+  }
+}
+
+// ------------------------------------------------------------- approval access
+// Granting approval access changes who sees the Approvals tab in the sidebar,
+// so we revalidate the root layout as well as the settings page.
+export async function setApproverAction(userId: string, canApprove: boolean) {
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "settings", "edit")) {
+    return { ok: false as const, error: "You do not have permission to manage approval access." };
+  }
+  if (!userId) {
+    return { ok: false as const, error: "Missing user." };
+  }
+
+  try {
+    await setCanApprove(userId, canApprove, actor.id);
+    revalidatePath("/settings");
+    revalidatePath("/", "layout");
+    return { ok: true as const };
+  } catch {
+    return { ok: false as const, error: "Could not update approval access." };
+  }
+}
+
+// --------------------------------------------------------- email notifications
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function addRecipientAction(email: string, label?: string | null) {
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "settings", "edit")) {
+    return { ok: false as const, error: "You do not have permission to manage recipients." };
+  }
+  const clean = (email ?? "").trim().toLowerCase();
+  if (!clean || !EMAIL_RE.test(clean)) {
+    return { ok: false as const, error: "Enter a valid email address." };
+  }
+  const cleanLabel = (label ?? "").trim() || null;
+
+  try {
+    const row = await addRecipient(clean, cleanLabel, actor.id);
+    revalidatePath("/settings");
+    return { ok: true as const, recipient: row };
+  } catch (err) {
+    return {
+      ok: false as const,
+      error:
+        err instanceof Error && /unique/i.test(err.message)
+          ? "That email is already a recipient."
+          : "Could not add recipient.",
+    };
+  }
+}
+
+export async function removeRecipientAction(id: string) {
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "settings", "edit")) {
+    return { ok: false as const, error: "You do not have permission to manage recipients." };
+  }
+  if (!id) return { ok: false as const, error: "Missing recipient." };
+
+  try {
+    await removeRecipient(id, actor.id);
+    revalidatePath("/settings");
+    return { ok: true as const };
+  } catch {
+    return { ok: false as const, error: "Could not remove recipient." };
+  }
+}
+
+export async function toggleRecipientAction(id: string, active: boolean) {
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "settings", "edit")) {
+    return { ok: false as const, error: "You do not have permission to manage recipients." };
+  }
+  if (!id) return { ok: false as const, error: "Missing recipient." };
+
+  try {
+    await toggleRecipient(id, active, actor.id);
+    revalidatePath("/settings");
+    return { ok: true as const };
+  } catch {
+    return { ok: false as const, error: "Could not update recipient." };
   }
 }

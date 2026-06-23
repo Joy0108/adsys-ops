@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { NavItem } from "@/lib/nav";
 import type { Role } from "@/lib/auth/rbac";
 import { NAV_ICONS } from "./icons";
+import { Logo } from "./logo";
 import { CommandPalette } from "./command-palette";
 import { ThemeToggle } from "./theme-toggle";
 import { UserSwitcher } from "./user-switcher";
@@ -41,9 +42,7 @@ export function Topbar({
         <SheetContent side="left" className="w-64 p-0">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <div className="flex h-16 items-center gap-2.5 px-5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Activity className="h-5 w-5" />
-            </div>
+            <Logo className="h-8 w-8 rounded-lg" />
             <span className="text-sm font-semibold">Adsys Ops</span>
           </div>
           <nav className="space-y-1 px-3">

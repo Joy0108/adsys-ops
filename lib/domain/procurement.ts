@@ -101,6 +101,7 @@ export async function listOrders(filters?: { status?: string; vendorId?: string 
       poDate: purchaseOrders.poDate, expDelivery: purchaseOrders.expDelivery,
       deliveredOn: purchaseOrders.deliveredOn, status: purchaseOrders.status, paymentTerms: purchaseOrders.paymentTerms,
       pocText: purchaseOrders.pocText, notes: purchaseOrders.notes, appliedToInventory: purchaseOrders.appliedToInventory,
+      approvalStatus: purchaseOrders.approvalStatus, approvedAt: purchaseOrders.approvedAt,
       createdAt: purchaseOrders.createdAt,
     })
     .from(purchaseOrders)
@@ -133,7 +134,8 @@ export async function listOrders(filters?: { status?: string; vendorId?: string 
 
 export async function createOrder(input: CreateOrderInput, actorId?: string | null) {
   const db = await getDb();
-  const status = input.status ?? "ordered";
+  // New orders ALWAYS start as a draft awaiting approval — they cannot be created
+  // directly as ordered/delivered. Approval happens in the Approvals tab.
   const [order] = await db.insert(purchaseOrders).values({
     poId: input.poId ?? undefined,
     vendorId: input.vendorId ?? undefined,
@@ -142,7 +144,8 @@ export async function createOrder(input: CreateOrderInput, actorId?: string | nu
     expDelivery: input.expDelivery ?? undefined,
     paymentTerms: input.paymentTerms ?? undefined,
     notes: input.notes ?? undefined,
-    status: status as any,
+    status: "draft",
+    approvalStatus: "pending",
     appliedToInventory: false,
     createdBy: actorId ?? undefined,
   }).returning();
@@ -162,8 +165,6 @@ export async function createOrder(input: CreateOrderInput, actorId?: string | nu
     });
   }
   await writeAudit({ actorId, action: "create", entityType: "purchase_order", entityId: order.id, after: order });
-
-  if (status === "delivered") await applyDelivery(order.id, actorId);
   return order;
 }
 
@@ -207,10 +208,21 @@ async function reverseDelivery(orderId: string, actorId?: string | null) {
   await db.update(purchaseOrders).set({ appliedToInventory: false, deliveredOn: null }).where(eq(purchaseOrders.id, orderId));
 }
 
+export class NotApprovedError extends Error {
+  constructor() {
+    super("This order has not been approved yet. Get it approved in the Approvals tab before converting it to ordered.");
+    this.name = "NotApprovedError";
+  }
+}
+
 export async function updateOrderStatus(orderId: string, status: string, actorId?: string | null) {
   const db = await getDb();
   const [before] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId));
   if (!before) throw new Error("Order not found");
+
+  // approval gate: a draft can only move to ordered/delivered once approved.
+  const leavingDraft = before.status === "draft" && (status === "ordered" || status === "delivered");
+  if (leavingDraft && before.approvalStatus !== "approved") throw new NotApprovedError();
 
   if (status === "delivered" && !before.appliedToInventory) await applyDelivery(orderId, actorId);
   if (status !== "delivered" && before.appliedToInventory) await reverseDelivery(orderId, actorId);
@@ -218,6 +230,34 @@ export async function updateOrderStatus(orderId: string, status: string, actorId
   const [row] = await db.update(purchaseOrders).set({ status: status as any }).where(eq(purchaseOrders.id, orderId)).returning();
   await writeAudit({ actorId, action: "status", entityType: "purchase_order", entityId: orderId, before, after: row });
   return row;
+}
+
+// ---------------------------------------------------------------- approvals
+export async function listPendingApprovals() {
+  return (await listOrders()).filter((o) => o.approvalStatus === "pending" && o.status === "draft");
+}
+
+export async function decideOrderApproval(
+  orderId: string, decision: "approved" | "rejected", actorId?: string | null,
+) {
+  const db = await getDb();
+  const [before] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId));
+  if (!before) throw new Error("Order not found");
+  const [row] = await db
+    .update(purchaseOrders)
+    .set({ approvalStatus: decision, approvedById: actorId ?? null, approvedAt: new Date() })
+    .where(eq(purchaseOrders.id, orderId))
+    .returning();
+  await writeAudit({ actorId, action: decision, entityType: "purchase_order", entityId: orderId, before, after: row });
+  return row;
+}
+
+export async function approvalStats() {
+  const orders = await listOrders();
+  const pending = orders.filter((o) => o.approvalStatus === "pending" && o.status === "draft").length;
+  const approved = orders.filter((o) => o.approvalStatus === "approved").length;
+  const rejected = orders.filter((o) => o.approvalStatus === "rejected").length;
+  return { pending, approved, rejected };
 }
 
 export async function deleteOrder(orderId: string, actorId?: string | null) {

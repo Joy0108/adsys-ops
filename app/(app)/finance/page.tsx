@@ -6,12 +6,13 @@ import {
   financeSummary,
   availableMonths,
   monthlyExpenses,
+  expensesInRange,
   listCashEntries,
 } from "@/lib/domain/finance";
 import { formatINR } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
-import { FinanceView } from "@/components/finance/finance-view";
+import { FinanceView, type ActivePeriod } from "@/components/finance/finance-view";
 import { AddFundsDialog } from "@/components/finance/add-funds-dialog";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +21,19 @@ function currentMonth(): string {
   return new Date().toISOString().slice(0, 7);
 }
 
+function first(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v;
+}
+
 export default async function FinancePage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const rawMonth = Array.isArray(sp.month) ? sp.month[0] : sp.month;
+  const rawMonth = first(sp.month);
+  const from = first(sp.from);
+  const to = first(sp.to);
 
   const [summary, months, cashEntries] = await Promise.all([
     financeSummary(),
@@ -34,8 +41,29 @@ export default async function FinancePage({
     listCashEntries(),
   ]);
 
-  const month = rawMonth || months[0] || currentMonth();
-  const monthly = await monthlyExpenses(month);
+  // Custom range takes precedence when both ends are present.
+  let period: ActivePeriod;
+  if (from && to) {
+    const range = await expensesInRange(from, to);
+    period = {
+      mode: "range",
+      total: range.total,
+      byDepartment: range.byDepartment,
+      payments: range.payments,
+      from: range.start,
+      to: range.end,
+    };
+  } else {
+    const month = rawMonth || months[0] || currentMonth();
+    const monthly = await monthlyExpenses(month);
+    period = {
+      mode: "month",
+      total: monthly.total,
+      byDepartment: monthly.byDepartment,
+      payments: monthly.payments,
+      month: monthly.month,
+    };
+  }
 
   const netPositive = summary.netBalance >= 0;
 
@@ -111,7 +139,7 @@ export default async function FinancePage({
 
       <FinanceView
         summary={summary}
-        monthly={monthly}
+        period={period}
         availableMonths={months}
         cashEntries={cashEntries}
       />

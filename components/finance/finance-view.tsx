@@ -49,9 +49,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ExportCsvButton } from "@/components/shared/export-csv-button";
 import { formatINR } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { deleteCashEntryAction } from "@/app/(app)/finance/actions";
 
 // Pleasant, dark/light-friendly palette for chart series.
@@ -93,12 +96,19 @@ export type FinanceSummary = {
   recentPayments: PaymentDetail[];
 };
 
-export type MonthlyExpenses = {
-  month: string;
+/**
+ * The currently-analysed period — either a calendar month or a custom
+ * [from, to] date range. Both shapes carry the same analysis payload so the
+ * rendering below is identical regardless of mode.
+ */
+export type ActivePeriod = {
   total: number;
   byDepartment: ValueDatum[];
   payments: PaymentDetail[];
-};
+} & (
+  | { mode: "month"; month: string }
+  | { mode: "range"; from: string; to: string }
+);
 
 export type CashEntryRow = {
   id: string;
@@ -163,12 +173,12 @@ function fmtDate(d: string | null): string {
 
 export function FinanceView({
   summary,
-  monthly,
+  period,
   availableMonths,
   cashEntries,
 }: {
   summary: FinanceSummary;
-  monthly: MonthlyExpenses;
+  period: ActivePeriod;
   availableMonths: string[];
   cashEntries: CashEntryRow[];
 }) {
@@ -182,16 +192,79 @@ export function FinanceView({
   const hasTrend = trend.some((t) => t.value > 0);
   const hasDept = summary.expensesByDepartment.some((d) => d.value > 0);
 
+  // --- period selection ---------------------------------------------------
+  const isRange = period.mode === "range";
+  const monthValue = period.mode === "month" ? period.month : "";
+
+  // Local state for the custom-range inputs (seeded from the active range).
+  const [from, setFrom] = React.useState(
+    period.mode === "range" ? period.from : "",
+  );
+  const [to, setTo] = React.useState(period.mode === "range" ? period.to : "");
+
+  React.useEffect(() => {
+    if (period.mode === "range") {
+      setFrom(period.from);
+      setTo(period.to);
+    }
+  }, [period]);
+
   // The month picker pushes ?month= so the server re-fetches monthlyExpenses.
   const monthOptions = availableMonths.length
     ? availableMonths
-    : [monthly.month];
+    : period.mode === "month"
+      ? [period.month]
+      : [];
 
   function onMonthChange(m: string) {
     const params = new URLSearchParams();
     params.set("month", m);
     router.push(`/finance?${params.toString()}`);
   }
+
+  function applyRange() {
+    if (!from || !to) {
+      toast.error("Pick both a From and a To date.");
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set("from", from);
+    params.set("to", to);
+    router.push(`/finance?${params.toString()}`);
+  }
+
+  function switchToRange() {
+    if (period.mode === "range") return;
+    // Seed an initial range from the active month, if any.
+    if (period.mode === "month" && period.month) {
+      const start = `${period.month}-01`;
+      const end = format(
+        new Date(
+          parseISO(`${period.month}-01`).getFullYear(),
+          parseISO(`${period.month}-01`).getMonth() + 1,
+          0,
+        ),
+        "yyyy-MM-dd",
+      );
+      setFrom(start);
+      setTo(end);
+    }
+  }
+
+  // Switching back to month mode just re-navigates to the latest month.
+  function switchToMonth() {
+    if (period.mode === "month") return;
+    const m = availableMonths[0] ?? new Date().toISOString().slice(0, 7);
+    onMonthChange(m);
+  }
+
+  // When the user clicks "Custom range" we want the range panel visible even
+  // before they apply. Track an intent flag that defaults to the active mode.
+  const [rangeIntent, setRangeIntent] = React.useState(isRange);
+  React.useEffect(() => {
+    setRangeIntent(isRange);
+  }, [isRange]);
+  const showRangePanel = rangeIntent || isRange;
 
   function onDelete(id: string) {
     startTransition(async () => {
@@ -205,7 +278,20 @@ export function FinanceView({
     });
   }
 
-  const monthExportRows = monthly.payments;
+  // --- period labels / export ---------------------------------------------
+  const periodLabel = isRange
+    ? `${fmtDate(period.from)} – ${fmtDate(period.to)}`
+    : period.mode === "month"
+      ? fmtMonth(period.month)
+      : "";
+
+  const exportFilename = isRange
+    ? `expenses-${period.from}_to_${period.to}`
+    : period.mode === "month"
+      ? `expenses-${period.month}`
+      : "expenses";
+
+  const periodExportRows = period.payments;
 
   return (
     <div className="space-y-6">
@@ -331,73 +417,159 @@ export function FinanceView({
         </Card>
       </div>
 
-      {/* ---------------------------------------------------------------- (2) month analysis */}
+      {/* ---------------------------------------------------------------- (2) period analysis */}
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
                 <CalendarRange className="h-4 w-4 text-muted-foreground" />
-                Month analysis
+                Period analysis
               </CardTitle>
               <CardDescription>
-                {fmtMonth(monthly.month)} · {formatINR(monthly.total)} paid
+                {periodLabel} · {formatINR(period.total)} paid
               </CardDescription>
             </div>
-            <div className="flex items-center gap-2">
-              <Select value={monthly.month} onValueChange={onMonthChange}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="Select month" />
-                </SelectTrigger>
-                <SelectContent>
-                  {monthOptions.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {fmtMonth(m)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <ExportCsvButton
-                filename={`expenses-${monthly.month}`}
-                columns={[
-                  { key: "paidOn", label: "Date" },
-                  {
-                    key: "vendorName",
-                    label: "Vendor",
-                    get: (r: PaymentDetail) => r.vendorName ?? "",
-                  },
-                  {
-                    key: "poId",
-                    label: "PO ID",
-                    get: (r: PaymentDetail) => r.poId ?? "",
-                  },
-                  {
-                    key: "departmentName",
-                    label: "Department",
-                    get: (r: PaymentDetail) => r.departmentName ?? "Unassigned",
-                  },
-                  {
-                    key: "amount",
-                    label: "Amount",
-                    get: (r: PaymentDetail) => r.amount,
-                  },
-                ]}
-                rows={monthExportRows}
-              />
+
+            <div className="flex flex-col items-stretch gap-2 sm:items-end">
+              {/* Mode toggle */}
+              <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={switchToMonth}
+                  className={cn(
+                    "rounded-md px-3 py-1 transition-colors",
+                    !showRangePanel
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRangeIntent(true);
+                    switchToRange();
+                  }}
+                  className={cn(
+                    "rounded-md px-3 py-1 transition-colors",
+                    showRangePanel
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Custom range
+                </button>
+              </div>
+
+              {/* Active control: month select OR range inputs */}
+              <div className="flex flex-wrap items-end justify-end gap-2">
+                {showRangePanel ? (
+                  <>
+                    <div className="space-y-1">
+                      <Label
+                        htmlFor="period-from"
+                        className="text-[11px] text-muted-foreground"
+                      >
+                        From
+                      </Label>
+                      <Input
+                        id="period-from"
+                        type="date"
+                        value={from}
+                        max={to || undefined}
+                        onChange={(e) => setFrom(e.target.value)}
+                        className="h-9 w-[150px]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label
+                        htmlFor="period-to"
+                        className="text-[11px] text-muted-foreground"
+                      >
+                        To
+                      </Label>
+                      <Input
+                        id="period-to"
+                        type="date"
+                        value={to}
+                        min={from || undefined}
+                        onChange={(e) => setTo(e.target.value)}
+                        className="h-9 w-[150px]"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={applyRange}
+                      disabled={!from || !to}
+                      className="h-9"
+                    >
+                      Apply
+                    </Button>
+                  </>
+                ) : (
+                  <Select value={monthValue} onValueChange={onMonthChange}>
+                    <SelectTrigger className="w-[160px]">
+                      <SelectValue placeholder="Select month" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {monthOptions.map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {fmtMonth(m)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+
+                <ExportCsvButton
+                  filename={exportFilename}
+                  columns={[
+                    { key: "paidOn", label: "Date" },
+                    {
+                      key: "vendorName",
+                      label: "Vendor",
+                      get: (r: PaymentDetail) => r.vendorName ?? "",
+                    },
+                    {
+                      key: "poId",
+                      label: "PO ID",
+                      get: (r: PaymentDetail) => r.poId ?? "",
+                    },
+                    {
+                      key: "departmentName",
+                      label: "Department",
+                      get: (r: PaymentDetail) =>
+                        r.departmentName ?? "Unassigned",
+                    },
+                    {
+                      key: "amount",
+                      label: "Amount",
+                      get: (r: PaymentDetail) => r.amount,
+                    },
+                  ]}
+                  rows={periodExportRows}
+                />
+              </div>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
           <p className="text-xs text-muted-foreground">
             These are <span className="font-medium text-foreground">actual
-            installments paid</span> this month — not order totals.
+            installments paid</span> in this period — not order totals.
           </p>
 
-          {monthly.total === 0 ? (
+          {period.total === 0 ? (
             <EmptyState
               icon={<Receipt className="h-6 w-6" />}
-              title="No payments this month"
-              description="Pick another month, or record payments against orders in Procurement."
+              title="No payments in this period"
+              description={
+                isRange
+                  ? "Adjust the date range, or record payments against orders in Procurement."
+                  : "Pick another month, or record payments against orders in Procurement."
+              }
             />
           ) : (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -415,7 +587,7 @@ export function FinanceView({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {monthly.byDepartment.map((d) => (
+                      {period.byDepartment.map((d) => (
                         <TableRow key={d.name}>
                           <TableCell className="font-medium">{d.name}</TableCell>
                           <TableCell className="text-right tabular-nums">
@@ -426,7 +598,7 @@ export function FinanceView({
                       <TableRow className="border-t-2 hover:bg-transparent">
                         <TableCell className="font-semibold">Total</TableCell>
                         <TableCell className="text-right font-semibold tabular-nums">
-                          {formatINR(monthly.total)}
+                          {formatINR(period.total)}
                         </TableCell>
                       </TableRow>
                     </TableBody>
@@ -437,7 +609,7 @@ export function FinanceView({
               {/* Detailed payments */}
               <div className="lg:col-span-2">
                 <h4 className="mb-2 text-xs font-medium text-muted-foreground">
-                  Payments ({monthly.payments.length})
+                  Payments ({period.payments.length})
                 </h4>
                 <div className="rounded-xl border">
                   <Table>
@@ -451,7 +623,7 @@ export function FinanceView({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {monthly.payments.map((p) => (
+                      {period.payments.map((p) => (
                         <TableRow key={p.id}>
                           <TableCell className="whitespace-nowrap text-muted-foreground">
                             {fmtDate(p.paidOn)}

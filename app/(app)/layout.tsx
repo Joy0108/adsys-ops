@@ -16,7 +16,12 @@ export default async function AppLayout({
     redirect("/setup-required");
   }
   const users = await listUsers();
-  const items = NAV_ITEMS.filter((i) => canViewResource(current.role, i.resource));
+  const items = NAV_ITEMS.filter(
+    (i) =>
+      canViewResource(current.role, i.resource) &&
+      // Approvals tab only shows for accounts granted approval access
+      (i.resource !== "approvals" || current.canApprove),
+  );
 
   const u = {
     id: current.id,

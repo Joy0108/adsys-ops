@@ -125,10 +125,18 @@ export async function updateOrderAction(
 
 export async function updateOrderStatusAction(id: string, status: string) {
   const u = await getCurrentUser();
-  const row = await updateOrderStatus(id, status, u?.id);
-
-  revalidateOrderRoutes();
-  return { ok: true as const, order: row };
+  try {
+    const row = await updateOrderStatus(id, status, u?.id);
+    revalidateOrderRoutes();
+    return { ok: true as const, order: row };
+  } catch (e) {
+    // NotApprovedError (and any other domain error) surfaces here: a draft
+    // can't move to ordered/delivered until it has been approved.
+    return {
+      ok: false as const,
+      error: e instanceof Error ? e.message : "Could not update order status.",
+    };
+  }
 }
 
 export async function deleteOrderAction(id: string) {

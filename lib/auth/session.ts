@@ -15,6 +15,7 @@ export type CurrentUser = {
   departmentId: string | null;
   departmentName: string | null;
   avatarUrl: string | null;
+  canApprove: boolean;
 };
 
 const AUTH_MODE = (process.env.AUTH_MODE as "dev" | "supabase") ?? "dev";
@@ -35,6 +36,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       departmentId: users.departmentId,
       departmentName: departments.name,
       avatarUrl: users.avatarUrl,
+      canApprove: users.canApprove,
     })
     .from(users)
     .leftJoin(departments, eq(users.departmentId, departments.id))
@@ -67,6 +69,7 @@ export async function listUsers(): Promise<CurrentUser[]> {
       departmentId: users.departmentId,
       departmentName: departments.name,
       avatarUrl: users.avatarUrl,
+      canApprove: users.canApprove,
     })
     .from(users)
     .leftJoin(departments, eq(users.departmentId, departments.id))

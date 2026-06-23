@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Database, KeyRound, ServerOff } from "lucide-react";
+import { Database, KeyRound, Mail, ServerOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Tone = "live" | "local";
@@ -29,10 +29,12 @@ export type IntegrationEnv = {
   dbMode: string;
   /** "supabase" (live) or "dev" (switcher). */
   authMode: string;
+  /** true when SMTP_* is configured so digest emails actually send. */
+  emailConfigured: boolean;
 };
 
 function buildRows(env: IntegrationEnv): IntegrationRow[] {
-  const { dbMode, authMode } = env;
+  const { dbMode, authMode, emailConfigured } = env;
 
   // Database — green when running on hosted Supabase, amber on embedded PGlite.
   const isCloud = dbMode === "cloud" || dbMode === "supabase";
@@ -60,7 +62,20 @@ function buildRows(env: IntegrationEnv): IntegrationRow[] {
       : "Identity is chosen from the topbar switcher — handy for testing roles. Set AUTH_MODE=supabase in .env.local to require sign-in.",
   };
 
-  return [dbRow, authRow];
+  // Email — green when SMTP is configured, amber when notifications are logged
+  // only. Either way the app stays fully functional.
+  const emailRow: IntegrationRow = {
+    key: "email",
+    label: "Email",
+    icon: <Mail className="h-4 w-4" />,
+    status: emailConfigured ? "Configured" : "Not configured",
+    tone: emailConfigured ? "live" : "local",
+    hint: emailConfigured
+      ? "Notification digests send over your SMTP server to the recipients below."
+      : "Notifications are logged in-app until SMTP is set. Add SMTP_HOST, SMTP_USER and SMTP_PASS to .env.local to start delivering email.",
+  };
+
+  return [dbRow, authRow, emailRow];
 }
 
 export function IntegrationStatus({ env }: { env: IntegrationEnv }) {
@@ -108,9 +123,9 @@ export function IntegrationStatus({ env }: { env: IntegrationEnv }) {
           <span className="font-medium text-foreground">
             Adsys Ops is self-contained.
           </span>{" "}
-          There are no external integrations to configure — every task, request,
-          order, payment and stock movement is entered and tracked directly
-          in-app.
+          Every task, request, order, payment and stock movement is entered and
+          tracked directly in-app. Email is the only optional add-on — and the
+          app runs perfectly without it.
         </p>
       </div>
     </div>

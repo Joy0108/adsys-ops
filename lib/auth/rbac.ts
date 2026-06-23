@@ -16,6 +16,8 @@ export type Resource =
   | "inventory"
   | "vendors"
   | "finance"
+  | "approvals"
+  | "activity"
   | "dashboard"
   | "insights"
   | "settings";
@@ -28,23 +30,28 @@ const ROLE_PERMS: Record<Role, string[]> = {
   manager: [
     "tasks:*", "procurement:view", "procurement:create", "procurement:edit",
     "inventory:view", "vendors:view", "vendors:create", "vendors:edit",
-    "finance:view", "dashboard:view", "insights:view",
+    "finance:view", "approvals:view", "approvals:approve", "activity:view",
+    "dashboard:view", "insights:view",
   ],
   procurement: [
     "tasks:view", "tasks:create", "procurement:*", "inventory:view",
-    "inventory:edit", "vendors:*", "finance:view", "dashboard:view", "insights:view",
+    "inventory:edit", "vendors:*", "finance:view", "approvals:view",
+    "activity:view", "dashboard:view", "insights:view",
   ],
   inventory: [
     "tasks:view", "tasks:create", "inventory:*", "procurement:view",
-    "procurement:create", "vendors:view", "dashboard:view", "insights:view",
+    "procurement:create", "vendors:view", "approvals:view", "activity:view",
+    "dashboard:view", "insights:view",
   ],
   finance: [
     "tasks:view", "procurement:view", "inventory:view", "vendors:view",
-    "finance:*", "dashboard:view", "insights:view",
+    "finance:*", "approvals:view", "approvals:approve", "activity:view",
+    "dashboard:view", "insights:view",
   ],
   member: [
     "tasks:view", "tasks:create", "tasks:edit", "inventory:view",
-    "procurement:create", "vendors:view", "dashboard:view", "insights:view",
+    "procurement:create", "vendors:view", "approvals:view", "activity:view",
+    "dashboard:view", "insights:view",
   ],
 };
 

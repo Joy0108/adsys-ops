@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Trash2, PackagePlus, Info, Lock } from "lucide-react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -187,7 +188,8 @@ export function OrderDialog({
       poDate: today(),
       expDelivery: "",
       paymentTerms: "",
-      status: "ordered",
+      // New orders are always created as a draft pending approval.
+      status: "draft",
       notes: "",
       lines: [blankLine()],
     };
@@ -435,19 +437,28 @@ export function OrderDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid gap-1.5">
-              <Label>Status</Label>
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="draft">Draft</SelectItem>
-                  <SelectItem value="ordered">Ordered</SelectItem>
-                  <SelectItem value="delivered">Delivered</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            {isEdit ? (
+              <div className="grid gap-1.5">
+                <Label>Status</Label>
+                <Select value={status} onValueChange={setStatus}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="draft">Draft</SelectItem>
+                    <SelectItem value="ordered">Ordered</SelectItem>
+                    <SelectItem value="delivered">Delivered</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="grid gap-1.5">
+                <Label className="text-muted-foreground">Status</Label>
+                <div className="flex h-9 items-center">
+                  <Badge variant="warning">Draft · pending approval</Badge>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -715,15 +726,25 @@ export function OrderDialog({
             />
           </div>
 
-          <div className="flex items-start gap-2 rounded-md border border-info/30 bg-info/10 p-3 text-xs text-muted-foreground">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" />
-            <span>
-              Setting status to{" "}
-              <span className="font-medium">Delivered</span> pushes these line
-              items into Inventory automatically — existing items get more
-              stock, new items are created.
-            </span>
-          </div>
+          {isEdit ? (
+            <div className="flex items-start gap-2 rounded-md border border-info/30 bg-info/10 p-3 text-xs text-muted-foreground">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+              <span>
+                Setting status to{" "}
+                <span className="font-medium">Delivered</span> pushes these line
+                items into Inventory automatically — existing items get more
+                stock, new items are created.
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-muted-foreground">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              <span>
+                New orders start as a draft and need approval before they can be
+                ordered.
+              </span>
+            </div>
+          )}
         </div>
 
         <DialogFooter>

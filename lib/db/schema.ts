@@ -94,6 +94,7 @@ export const users = pgTable("users", {
   departmentId: uuid("department_id").references(() => departments.id),
   avatarUrl: text("avatar_url"),
   active: boolean("active").default(true).notNull(),
+  canApprove: boolean("can_approve").default(false).notNull(), // order-approval access
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -193,9 +194,14 @@ export const purchaseOrders = pgTable("purchase_orders", {
   leadTimeDays: integer("lead_time_days"),
   expDelivery: date("exp_delivery"),
   deliveredOn: date("delivered_on"),
-  status: poStatusEnum("status").default("ordered").notNull(),
+  status: poStatusEnum("status").default("draft").notNull(),
   notes: text("notes"),
   appliedToInventory: boolean("applied_to_inventory").default(false).notNull(),
+  // approval gate: a new order starts as draft + pending; only an approved order
+  // may move from draft to ordered.
+  approvalStatus: text("approval_status").default("pending").notNull(), // pending | approved | rejected
+  approvedById: uuid("approved_by_id").references(() => users.id),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
   createdBy: uuid("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -305,6 +311,30 @@ export const cashEntries = pgTable("cash_entries", {
   note: text("note"),
   createdById: uuid("created_by_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ============================================================================
+// Email notifications
+// ============================================================================
+export const notificationRecipients = pgTable("notification_recipients", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  email: text("email").notNull().unique(),
+  label: text("label"),
+  active: boolean("active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// log of sent notifications — used to de-duplicate and for visibility
+export const notificationLog = pgTable("notification_log", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  type: text("type").notNull(), // request_delayed | order_not_ordered | reorder_point
+  entityType: text("entity_type"),
+  entityId: uuid("entity_id"),
+  dedupeKey: text("dedupe_key"),
+  subject: text("subject").notNull(),
+  recipients: text("recipients"),
+  delivered: boolean("delivered").default(false).notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 // ============================================================================
@@ -452,6 +482,8 @@ export const schema = {
   inventoryAlerts,
   attachments,
   cashEntries,
+  notificationRecipients,
+  notificationLog,
   auditLog,
 };
 
@@ -472,3 +504,5 @@ export type StockMovement = typeof stockMovements.$inferSelect;
 export type InventoryAlert = typeof inventoryAlerts.$inferSelect;
 export type Attachment = typeof attachments.$inferSelect;
 export type CashEntry = typeof cashEntries.$inferSelect;
+export type NotificationRecipient = typeof notificationRecipients.$inferSelect;
+export type NotificationLog = typeof notificationLog.$inferSelect;

@@ -1,6 +1,18 @@
-import { Server, Users, Info, ShieldCheck, Building2 } from "lucide-react";
-import { getCurrentUser, listUsers } from "@/lib/auth/session";
+import { redirect } from "next/navigation";
+import {
+  Server,
+  Users,
+  Info,
+  ShieldCheck,
+  Building2,
+  Mail,
+} from "lucide-react";
+import { getCurrentUser } from "@/lib/auth/session";
+import { can, type Role } from "@/lib/auth/rbac";
+import { listTeam } from "@/lib/domain/users";
 import { listDepartmentsFull } from "@/lib/domain/departments";
+import { listRecipients, recentNotifications } from "@/lib/domain/notifications";
+import { emailConfigured } from "@/lib/email";
 import { PageHeader } from "@/components/shell/page-header";
 import {
   Card,
@@ -14,6 +26,8 @@ import {
   IntegrationStatus,
   type IntegrationEnv,
 } from "@/components/settings/integration-status";
+import { ApproverManager } from "@/components/settings/approver-manager";
+import { NotificationRecipients } from "@/components/settings/notification-recipients";
 import { DepartmentsManager } from "@/components/settings/departments-manager";
 import { TeamTable } from "@/components/settings/team-table";
 
@@ -22,18 +36,25 @@ export const metadata = {
 };
 
 export default async function SettingsPage() {
-  const [current, users, departments] = await Promise.all([
-    getCurrentUser(),
-    listUsers(),
+  const me = await getCurrentUser();
+  if (!me || !can(me.role, "settings", "view")) {
+    redirect("/dashboard");
+  }
+
+  const [team, departments, recipients, recent] = await Promise.all([
+    listTeam(),
     listDepartmentsFull(),
+    listRecipients(),
+    recentNotifications(),
   ]);
 
   // Read the environment on the server — this is the go-live checklist.
   const dbMode =
     process.env.APP_DB_MODE ?? (process.env.DATABASE_URL ? "cloud" : "local");
   const authMode = process.env.AUTH_MODE ?? "dev";
+  const emailOn = emailConfigured();
 
-  const env: IntegrationEnv = { dbMode, authMode };
+  const env: IntegrationEnv = { dbMode, authMode, emailConfigured: emailOn };
 
   const deptRows = departments.map((d) => ({
     id: d.id,
@@ -41,19 +62,44 @@ export default async function SettingsPage() {
     color: d.color,
   }));
 
-  const members = users.map((u) => ({
+  const approverRows = team.map((u) => ({
+    id: u.id,
+    name: u.name,
+    role: u.role as Role,
+    canApprove: u.canApprove,
+  }));
+
+  const members = team.map((u) => ({
     id: u.id,
     name: u.name,
     email: u.email,
-    role: u.role,
+    role: u.role as Role,
     departmentName: u.departmentName,
   }));
+
+  const recipientRows = recipients.map((r) => ({
+    id: r.id,
+    email: r.email,
+    label: r.label,
+    active: r.active,
+  }));
+
+  const recentRows = recent.map((n) => ({
+    id: n.id,
+    type: n.type,
+    subject: n.subject,
+    sentAt: n.sentAt,
+    delivered: n.delivered,
+  }));
+
+  const approverCount = approverRows.filter((a) => a.canApprove).length;
+  const activeRecipients = recipientRows.filter((r) => r.active).length;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Your environment, departments, team & roles, and how Adsys Ops is wired together."
+        description="Your environment, approval access, email notifications, departments and team — and how Adsys Ops is wired together."
       />
 
       {/* 1) Environment */}
@@ -73,7 +119,55 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* 2) Departments */}
+      {/* 2) Approval access */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+              <CardTitle>Approval access</CardTitle>
+            </div>
+            <Badge variant="muted">
+              {approverCount} {approverCount === 1 ? "approver" : "approvers"}
+            </Badge>
+          </div>
+          <CardDescription>
+            Choose who can review and approve purchase orders. Granting access
+            reveals the Approvals tab for that person.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ApproverManager members={approverRows} />
+        </CardContent>
+      </Card>
+
+      {/* 3) Email notifications */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-muted-foreground" />
+              <CardTitle>Email notifications</CardTitle>
+            </div>
+            <Badge variant="muted">
+              {activeRecipients} active{" "}
+              {activeRecipients === 1 ? "recipient" : "recipients"}
+            </Badge>
+          </div>
+          <CardDescription>
+            Who gets the operations digest, and a log of what has fired recently.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <NotificationRecipients
+            recipients={recipientRows}
+            recent={recentRows}
+            emailConfigured={emailOn}
+          />
+        </CardContent>
+      </Card>
+
+      {/* 4) Departments */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -82,7 +176,8 @@ export default async function SettingsPage() {
               <CardTitle>Departments</CardTitle>
             </div>
             <Badge variant="muted">
-              {deptRows.length} {deptRows.length === 1 ? "department" : "departments"}
+              {deptRows.length}{" "}
+              {deptRows.length === 1 ? "department" : "departments"}
             </Badge>
           </div>
           <CardDescription>
@@ -95,7 +190,7 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* 3) Team & Roles */}
+      {/* 5) Team & Roles */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -113,11 +208,11 @@ export default async function SettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <TeamTable members={members} currentUserId={current?.id} />
+          <TeamTable members={members} currentUserId={me.id} />
         </CardContent>
       </Card>
 
-      {/* 4) About */}
+      {/* 6) About */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
@@ -138,15 +233,15 @@ export default async function SettingsPage() {
               free, self-contained stack
             </span>
             : Next.js on the App Router and an embedded PGlite database (or
-            Supabase when you flip the switch). No paid services to keep it
-            running.
+            Supabase when you flip the switch). Email is the only optional
+            add-on — no paid services to keep it running.
           </p>
           <div className="flex items-start gap-2 rounded-lg border bg-accent/30 p-3 text-foreground">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <p className="text-xs leading-relaxed">
-              <span className="font-medium">Everything happens in-app.</span> No
-              external integrations to wire up — data is entered directly here,
-              so there is nothing extra to configure and nothing to go down.
+              <span className="font-medium">Everything happens in-app.</span>{" "}
+              Data is entered directly here, so there is nothing extra to
+              configure and nothing to go down.
             </p>
           </div>
         </CardContent>

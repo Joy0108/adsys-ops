@@ -5,15 +5,14 @@ import { Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { NavItem } from "@/lib/nav";
 import { NAV_ICONS } from "./icons";
+import { Logo } from "./logo";
 
 export function Sidebar({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
   return (
     <aside className="hidden md:flex md:w-60 lg:w-64 flex-col border-r bg-card/40">
       <div className="flex h-16 items-center gap-2.5 px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-          <Activity className="h-5 w-5" />
-        </div>
+        <Logo className="h-8 w-8 rounded-lg" />
         <div className="leading-tight">
           <div className="text-sm font-semibold">Adsys Ops</div>
           <div className="text-[11px] text-muted-foreground">Command Center</div>

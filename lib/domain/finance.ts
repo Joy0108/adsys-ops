@@ -107,3 +107,16 @@ export async function monthlyExpenses(month: string) {
     .sort((a, b) => b.value - a.value);
   return { month, total, byDepartment, payments: pays };
 }
+
+/** Expenses (actual installments paid) within a custom [start, end] date range (inclusive). */
+export async function expensesInRange(start: string, end: string) {
+  const lo = start <= end ? start : end;
+  const hi = start <= end ? end : start;
+  const pays = (await paymentsDetailed()).filter((p) => p.paidOn >= lo && p.paidOn <= hi);
+  const total = pays.reduce((s, p) => s + p.amount, 0);
+  const byDeptMap = groupSum(pays, (p) => p.departmentName ?? "Unassigned", (p) => p.amount);
+  const byDepartment = Array.from(byDeptMap.entries())
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
+  return { start: lo, end: hi, total, byDepartment, payments: pays };
+}

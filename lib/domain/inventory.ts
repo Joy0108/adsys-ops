@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { departments, inventoryAlerts, inventoryItems, stockMovements } from "@/lib/db/schema";
 import { expiryTier } from "@/lib/utils";
 import { writeAudit } from "./audit";
+import { notifyReorder } from "./notifications";
 
 export async function listInventory(filters?: { category?: string; departmentId?: string; q?: string; lowOnly?: boolean }) {
   const db = await getDb();
@@ -175,6 +176,8 @@ export async function logWithdrawal(
         message: `${item.name}: ${remaining} left (reorder at ${item.reorderLevel}).`,
       });
     }
+    // email the recipients when an item reaches its reorder point (deduped)
+    await notifyReorder({ id: item.id, name: item.name, onHand: remaining, reorderLevel: item.reorderLevel });
   }
   await writeAudit({ actorId, action: "withdraw", entityType: "inventory_item", entityId: item.id, before: { onHand: item.onHand }, after: { onHand: remaining } });
   return { movement, remaining };

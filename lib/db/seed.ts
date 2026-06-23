@@ -57,7 +57,8 @@ async function main() {
   console.log(`Seeding (${MODE})…`);
 
   for (const t of [
-    "audit_log", "attachments", "cash_entries", "inventory_alerts", "stock_movements",
+    "audit_log", "notification_log", "notification_recipients", "attachments", "cash_entries",
+    "inventory_alerts", "stock_movements",
     "order_payments", "order_items", "purchase_orders", "purchase_requests",
     "work_item_assignees", "work_items", "inventory_items",
     "items_master", "vendors", "users", "departments",
@@ -76,6 +77,7 @@ async function main() {
     .values(data.users.map((u) => ({
       name: u.name, email: u.email ?? undefined, role: u.role as any,
       departmentId: u.dept ? deptId.get(u.dept) : undefined,
+      canApprove: u.role === "admin" || u.role === "manager",
     })))
     .returning();
   const userByName = new Map(userRows.map((u) => [u.name, u.id]));
@@ -179,6 +181,9 @@ async function main() {
       deliveredOn: head.deliveredOn ?? undefined,
       status: status as any,
       appliedToInventory: status === "delivered",
+      // historical seeded orders that are ordered/delivered are already approved
+      approvalStatus: status === "draft" ? "pending" : "approved",
+      approvedAt: status === "draft" ? undefined : new Date(),
     }).returning();
 
     let total = 0;
@@ -214,6 +219,24 @@ async function main() {
   await db.insert(schema.cashEntries).values({
     entryDate: "2026-01-01", amount: "5000000.00", kind: "funds", note: "Opening balance",
   });
+
+  // a starter notification recipient (change in Settings)
+  await db.insert(schema.notificationRecipients).values({
+    email: "ops@example.com", label: "Ops inbox", active: true,
+  });
+
+  // a few activity-log entries so the Activity tab isn't empty on first load
+  const aAdmin = userRows.find((u) => u.role === "admin")?.id;
+  const aMgr = userRows.find((u) => u.role === "manager")?.id;
+  const aInv = userRows.find((u) => u.role === "inventory")?.id;
+  const aFin = userRows.find((u) => u.role === "finance")?.id;
+  await db.insert(schema.auditLog).values([
+    { actorId: aMgr ?? aAdmin, action: "create", entityType: "purchase_request", after: { itemText: "Reagent restock" } },
+    { actorId: aAdmin, action: "approved", entityType: "purchase_order", after: { poId: "PO-00097" } },
+    { actorId: aInv ?? aAdmin, action: "withdraw", entityType: "inventory_item", after: { name: invRows[0]?.name ?? "an item" } },
+    { actorId: aFin ?? aAdmin, action: "create", entityType: "order_payment", after: {} },
+    { actorId: aAdmin, action: "create", entityType: "vendor", after: { name: vendorRows[0]?.name ?? "a vendor" } },
+  ]);
 
   // derive inventory alerts
   const alerts: (typeof schema.inventoryAlerts.$inferInsert)[] = [];

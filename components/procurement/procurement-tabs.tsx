@@ -120,6 +120,8 @@ type Order = {
   expDelivery: string | null;
   deliveredOn: string | null;
   status: string;
+  approvalStatus: string | null;
+  approvedAt: Date | string | null;
   paymentTerms: string | null;
   pocText: string | null;
   notes: string | null;
@@ -186,6 +188,23 @@ function clubItems(items: OrderItem[]): string {
   return items
     .map((i) => `${i.itemName} x${i.qty}${i.unit ? ` ${i.unit}` : ""}`)
     .join(" | ");
+}
+
+/** A draft order is "approved yet?" — shows pending/approved/rejected. Once an
+ *  order is ordered/delivered the gate has been cleared, so no badge is shown. */
+function ApprovalBadge({ order }: { order: Order }) {
+  if (order.status !== "draft") return null;
+  const a = order.approvalStatus ?? "pending";
+  if (a === "approved")
+    return <Badge variant="success">Approved</Badge>;
+  if (a === "rejected")
+    return <Badge variant="destructive">Rejected</Badge>;
+  return <Badge variant="warning">Pending approval</Badge>;
+}
+
+/** A draft that hasn't been approved cannot be converted to ordered/delivered. */
+function isOrderGated(o: Order) {
+  return o.status === "draft" && (o.approvalStatus ?? "pending") !== "approved";
 }
 
 // ---------------------------------------------------------------- main
@@ -542,6 +561,9 @@ function OrdersTab({
   const [editing, setEditing] = React.useState<Order | null>(null);
   const [payingOrder, setPayingOrder] = React.useState<Order | null>(null);
   const [newOpen, setNewOpen] = React.useState(autoOpen);
+  // Bumped per-order to remount its status Select back to the saved value when
+  // a transition is rejected (e.g. moving an unapproved draft to ordered).
+  const [revertSeq, setRevertSeq] = React.useState<Record<string, number>>({});
 
   React.useEffect(() => {
     setNewOpen(autoOpen);
@@ -589,13 +611,17 @@ function OrdersTab({
     return rows;
   }, [orders, q, statusFilter, deptFilter, sort]);
 
+  function revertStatus(o: Order) {
+    setRevertSeq((prev) => ({ ...prev, [o.id]: (prev[o.id] ?? 0) + 1 }));
+  }
+
   function changeStatus(o: Order, status: string) {
     if (status === o.status) return;
     setPendingId(o.id);
     startTransition(async () => {
       const res = await updateOrderStatusAction(o.id, status);
       setPendingId(null);
-      if (res.ok) {
+      if (res?.ok) {
         toast.success(
           status === "delivered"
             ? "Delivered — inventory updated."
@@ -603,7 +629,10 @@ function OrdersTab({
         );
         router.refresh();
       } else {
-        toast.error("Could not update status.");
+        // Approval gate (or any domain failure): surface the message and snap
+        // the Select back to the order's saved status.
+        toast.error(res?.error ?? "Could not update status.");
+        revertStatus(o);
       }
     });
   }
@@ -797,6 +826,7 @@ function OrdersTab({
               <TableBody>
                 {visible.map((o) => {
                   const rowPending = isPending && pendingId === o.id;
+                  const gated = isOrderGated(o);
                   const pct =
                     o.total > 0
                       ? Math.min(100, (o.paid / o.total) * 100)
@@ -806,7 +836,11 @@ function OrdersTab({
                   return (
                     <TableRow
                       key={o.id}
-                      className={cn("align-top", rowPending && "opacity-60")}
+                      className={cn(
+                        "align-top",
+                        rowPending && "opacity-60",
+                        gated && "bg-warning/[0.04]",
+                      )}
                     >
                       <TableCell className="py-3 font-mono text-xs">
                         {o.poId ?? "—"}
@@ -886,38 +920,52 @@ function OrdersTab({
                       </TableCell>
 
                       <TableCell className="py-3">
-                        <div className="flex items-center gap-1">
-                          <Select
-                            value={o.status}
-                            onValueChange={(v) => changeStatus(o, v)}
-                            disabled={rowPending}
-                          >
-                            <SelectTrigger className="h-8 w-[130px]">
-                              <SelectValue>
-                                <PoStatusBadge value={o.status} />
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {ORDER_STATUSES.map((s) => (
-                                <SelectItem key={s.value} value={s.value}>
-                                  {s.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <TooltipProvider>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span className="text-muted-foreground">
-                                  <Info className="h-3.5 w-3.5" />
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1">
+                            <Select
+                              key={`${o.id}-${revertSeq[o.id] ?? 0}`}
+                              value={o.status}
+                              onValueChange={(v) => changeStatus(o, v)}
+                              disabled={rowPending}
+                            >
+                              <SelectTrigger className="h-8 w-[130px]">
+                                <SelectValue>
+                                  <PoStatusBadge value={o.status} />
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {ORDER_STATUSES.map((s) => (
+                                  <SelectItem key={s.value} value={s.value}>
+                                    {s.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="text-muted-foreground">
+                                    <Info className="h-3.5 w-3.5" />
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-56">
+                                  {gated
+                                    ? "This draft needs approval (in the Approvals tab) before it can be moved to Ordered or Delivered."
+                                    : "Delivered updates inventory automatically; moving out of Delivered reverses it."}
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </div>
+                          {o.status === "draft" && (
+                            <div className="flex items-center gap-1">
+                              <ApprovalBadge order={o} />
+                              {gated && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  Can’t order yet
                                 </span>
-                              </TooltipTrigger>
-                              <TooltipContent className="max-w-56">
-                                Delivered updates inventory automatically; moving
-                                out of Delivered reverses it.
-                              </TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </TableCell>
 

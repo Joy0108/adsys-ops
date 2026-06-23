@@ -90,6 +90,27 @@ CREATE TABLE "items_master" (
 	CONSTRAINT "items_master_sku_unique" UNIQUE("sku")
 );
 --> statement-breakpoint
+CREATE TABLE "notification_log" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"type" text NOT NULL,
+	"entity_type" text,
+	"entity_id" uuid,
+	"dedupe_key" text,
+	"subject" text NOT NULL,
+	"recipients" text,
+	"delivered" boolean DEFAULT false NOT NULL,
+	"sent_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "notification_recipients" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"email" text NOT NULL,
+	"label" text,
+	"active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "notification_recipients_email_unique" UNIQUE("email")
+);
+--> statement-breakpoint
 CREATE TABLE "order_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"order_id" uuid NOT NULL,
@@ -127,9 +148,12 @@ CREATE TABLE "purchase_orders" (
 	"lead_time_days" integer,
 	"exp_delivery" date,
 	"delivered_on" date,
-	"status" "po_status" DEFAULT 'ordered' NOT NULL,
+	"status" "po_status" DEFAULT 'draft' NOT NULL,
 	"notes" text,
 	"applied_to_inventory" boolean DEFAULT false NOT NULL,
+	"approval_status" text DEFAULT 'pending' NOT NULL,
+	"approved_by_id" uuid,
+	"approved_at" timestamp with time zone,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -171,6 +195,7 @@ CREATE TABLE "users" (
 	"department_id" uuid,
 	"avatar_url" text,
 	"active" boolean DEFAULT true NOT NULL,
+	"can_approve" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "users_email_unique" UNIQUE("email")
 );
@@ -233,6 +258,7 @@ ALTER TABLE "order_payments" ADD CONSTRAINT "order_payments_created_by_id_users_
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_vendor_id_vendors_id_fk" FOREIGN KEY ("vendor_id") REFERENCES "public"."vendors"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_department_id_departments_id_fk" FOREIGN KEY ("department_id") REFERENCES "public"."departments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_poc_id_users_id_fk" FOREIGN KEY ("poc_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_approved_by_id_users_id_fk" FOREIGN KEY ("approved_by_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "purchase_orders" ADD CONSTRAINT "purchase_orders_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "purchase_requests" ADD CONSTRAINT "purchase_requests_item_id_items_master_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."items_master"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "purchase_requests" ADD CONSTRAINT "purchase_requests_department_id_departments_id_fk" FOREIGN KEY ("department_id") REFERENCES "public"."departments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

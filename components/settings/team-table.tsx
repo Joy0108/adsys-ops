@@ -99,7 +99,8 @@ export function TeamTable({
       </div>
       <p className="text-xs text-muted-foreground">
         This view is read-only. Roles are assigned in the database seed and
-        govern what each member can do.
+        govern what each member can do. Approval access is managed separately
+        above.
       </p>
     </div>
   );
