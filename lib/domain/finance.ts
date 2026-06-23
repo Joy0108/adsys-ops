@@ -4,6 +4,9 @@ import { getDb } from "@/lib/db";
 import { cashEntries, departments, orderPayments, purchaseOrders, vendors } from "@/lib/db/schema";
 import { writeAudit } from "./audit";
 import { listOrders } from "./procurement";
+import { listExpenses } from "./expenses";
+import { getItemDepartments, type DeptRef } from "./item-departments";
+import { listReimbursements } from "./reimbursements";
 
 // --- funds / cash -----------------------------------------------------------
 export async function addFunds(
@@ -30,21 +33,22 @@ export async function deleteCashEntry(id: string, actorId?: string | null) {
   await writeAudit({ actorId, action: "delete", entityType: "cash_entry", entityId: id });
 }
 
-// --- detailed payments (joined to order → vendor + department) --------------
-export type PaymentDetail = {
+// --- unified expense transactions (order payments + finance expenses) -------
+export type ExpenseTxn = {
   id: string;
-  paidOn: string;
+  kind: "payment" | "expense";
+  date: string;
   amount: number;
-  orderId: string;
-  poId: string | null;
+  label: string;
   vendorName: string | null;
-  departmentName: string | null;
+  poId: string | null;
+  departments: DeptRef[];
   note: string | null;
 };
 
-async function paymentsDetailed(): Promise<PaymentDetail[]> {
+async function unifiedExpenses(): Promise<ExpenseTxn[]> {
   const db = await getDb();
-  const rows = await db
+  const pays = await db
     .select({
       id: orderPayments.id, paidOn: orderPayments.paidOn, amount: orderPayments.amount,
       orderId: orderPayments.orderId, note: orderPayments.note,
@@ -55,68 +59,97 @@ async function paymentsDetailed(): Promise<PaymentDetail[]> {
     .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
     .leftJoin(departments, eq(purchaseOrders.departmentId, departments.id))
     .orderBy(desc(orderPayments.paidOn));
-  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+
+  const orderDepts = await getItemDepartments("order", Array.from(new Set(pays.map((p) => p.orderId).filter(Boolean) as string[])));
+  const payTxns: ExpenseTxn[] = pays.map((p) => {
+    let depts = orderDepts.get(p.orderId) ?? [];
+    if (depts.length === 0 && p.departmentName) depts = [{ id: "_", name: p.departmentName }];
+    return {
+      id: p.id, kind: "payment", date: p.paidOn, amount: Number(p.amount),
+      label: p.poId ?? "Order payment", vendorName: p.vendorName, poId: p.poId, departments: depts, note: p.note,
+    };
+  });
+
+  const exps = await listExpenses();
+  const expTxns: ExpenseTxn[] = exps.map((e) => ({
+    id: e.id, kind: "expense", date: e.expenseDate, amount: e.amountNum,
+    label: e.description, vendorName: null, poId: null, departments: e.departments, note: e.note,
+  }));
+
+  return [...payTxns, ...expTxns].sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function groupSum<T>(rows: T[], key: (r: T) => string, val: (r: T) => number) {
+/** Split each transaction equally across its departments (preserves the total). */
+function allocateByDepartment(txns: ExpenseTxn[]) {
   const m = new Map<string, number>();
-  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + val(r));
-  return m;
+  for (const t of txns) {
+    const ds = t.departments.length ? t.departments : [{ id: "_", name: "Unassigned" }];
+    const share = t.amount / ds.length;
+    for (const d of ds) m.set(d.name, (m.get(d.name) ?? 0) + share);
+  }
+  return Array.from(m.entries()).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+}
+
+function periodView(
+  txns: ExpenseTxn[],
+  reimb: Awaited<ReturnType<typeof listReimbursements>>,
+  inPeriod: (date: string) => boolean,
+  meta: Record<string, string>,
+) {
+  const t = txns.filter((x) => inPeriod(x.date));
+  const r = reimb.filter((x) => x.receivedDate != null && inPeriod(x.receivedDate));
+  return {
+    ...meta,
+    total: t.reduce((s, x) => s + x.amount, 0),
+    byDepartment: allocateByDepartment(t),
+    transactions: t,
+    reimbursements: r,
+    reimbursementsTotal: r.reduce((s, x) => s + x.amountNum, 0),
+  };
 }
 
 // --- summary ----------------------------------------------------------------
 export async function financeSummary() {
-  const [funds, pays, orders] = await Promise.all([listCashEntries(), paymentsDetailed(), listOrders()]);
+  const [funds, txns, reimb, orders] = await Promise.all([
+    listCashEntries(), unifiedExpenses(), listReimbursements(), listOrders(),
+  ]);
 
   const totalFunds = funds.reduce((s, f) => s + Number(f.amount), 0);
-  const totalPaid = pays.reduce((s, p) => s + p.amount, 0);
-  const netBalance = totalFunds - totalPaid;
+  const netExpenses = txns.reduce((s, t) => s + t.amount, 0);
+  const reimbursementsReceived = reimb.reduce((s, r) => s + r.amountNum, 0);
+  const netBalance = totalFunds - netExpenses;
+  const netBalanceAfterReimbursement = netBalance + reimbursementsReceived;
   const pendingPayments = orders.reduce((s, o) => s + (o.status === "cancelled" ? 0 : o.remaining), 0);
 
-  const byDeptMap = groupSum(pays, (p) => p.departmentName ?? "Unassigned", (p) => p.amount);
-  const expensesByDepartment = Array.from(byDeptMap.entries())
-    .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value);
-
-  const byMonthMap = groupSum(pays, (p) => p.paidOn.slice(0, 7), (p) => p.amount);
-  const monthlyTrend = Array.from(byMonthMap.entries())
+  const byMonth = new Map<string, number>();
+  for (const t of txns) byMonth.set(t.date.slice(0, 7), (byMonth.get(t.date.slice(0, 7)) ?? 0) + t.amount);
+  const monthlyTrend = Array.from(byMonth.entries())
     .map(([month, value]) => ({ month, value }))
     .sort((a, b) => a.month.localeCompare(b.month))
     .slice(-12);
 
   return {
-    totalFunds, totalPaid, netBalance, pendingPayments,
-    expensesByDepartment, monthlyTrend,
-    recentPayments: pays.slice(0, 8),
+    totalFunds, netExpenses, reimbursementsReceived, netBalance, netBalanceAfterReimbursement,
+    pendingPayments, expensesByDepartment: allocateByDepartment(txns), monthlyTrend,
+    recent: txns.slice(0, 8),
   };
 }
 
-/** Distinct months (YYYY-MM) that have payments, newest first — for the picker. */
 export async function availableMonths(): Promise<string[]> {
-  const pays = await paymentsDetailed();
-  return Array.from(new Set(pays.map((p) => p.paidOn.slice(0, 7)))).sort((a, b) => b.localeCompare(a));
+  const txns = await unifiedExpenses();
+  return Array.from(new Set(txns.map((t) => t.date.slice(0, 7)))).sort((a, b) => b.localeCompare(a));
 }
 
-/** All expenses (actual installments paid) in a given YYYY-MM, by department. */
+/** Expenses + reimbursements in a given YYYY-MM, by department. */
 export async function monthlyExpenses(month: string) {
-  const pays = (await paymentsDetailed()).filter((p) => p.paidOn.startsWith(month));
-  const total = pays.reduce((s, p) => s + p.amount, 0);
-  const byDeptMap = groupSum(pays, (p) => p.departmentName ?? "Unassigned", (p) => p.amount);
-  const byDepartment = Array.from(byDeptMap.entries())
-    .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value);
-  return { month, total, byDepartment, payments: pays };
+  const [txns, reimb] = await Promise.all([unifiedExpenses(), listReimbursements()]);
+  return periodView(txns, reimb, (d) => d.startsWith(month), { month });
 }
 
-/** Expenses (actual installments paid) within a custom [start, end] date range (inclusive). */
+/** Expenses + reimbursements within a custom [start, end] date range (inclusive). */
 export async function expensesInRange(start: string, end: string) {
   const lo = start <= end ? start : end;
   const hi = start <= end ? end : start;
-  const pays = (await paymentsDetailed()).filter((p) => p.paidOn >= lo && p.paidOn <= hi);
-  const total = pays.reduce((s, p) => s + p.amount, 0);
-  const byDeptMap = groupSum(pays, (p) => p.departmentName ?? "Unassigned", (p) => p.amount);
-  const byDepartment = Array.from(byDeptMap.entries())
-    .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value);
-  return { start: lo, end: hi, total, byDepartment, payments: pays };
+  const [txns, reimb] = await Promise.all([unifiedExpenses(), listReimbursements()]);
+  return periodView(txns, reimb, (d) => d >= lo && d <= hi, { start: lo, end: hi });
 }

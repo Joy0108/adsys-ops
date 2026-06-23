@@ -307,7 +307,64 @@ export const cashEntries = pgTable("cash_entries", {
   id: uuid("id").defaultRandom().primaryKey(),
   entryDate: date("entry_date").notNull(),
   amount: numeric("amount", { precision: 16, scale: 2 }).notNull(),
-  kind: text("kind").default("funds").notNull(), // funds | inflow | adjustment
+  kind: text("kind").default("funds").notNull(), // funds | inflow | adjustment | grant
+  note: text("note"),
+  createdById: uuid("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// standalone expenses recorded in Finance (not tied to a purchase order)
+export const expenses = pgTable("expenses", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  description: text("description").notNull(),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  expenseDate: date("expense_date").notNull(),
+  note: text("note"),
+  createdById: uuid("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// generic multi-department tags for orders / purchase requests / expenses.
+// entityType: 'order' | 'purchase_request' | 'expense'
+export const itemDepartments = pgTable("item_departments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  entityType: text("entity_type").notNull(),
+  entityId: uuid("entity_id").notNull(),
+  departmentId: uuid("department_id").references(() => departments.id).notNull(),
+});
+
+// grants — lumpsum funding. Only affects the finance net balance when reflected
+// (which creates a linked cash entry). Otherwise it lives in the Grants tab only.
+export const grants = pgTable("grants", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  provider: text("provider"),
+  value: numeric("value", { precision: 16, scale: 2 }).notNull(),
+  receivedDate: date("received_date"),
+  reflectInBalance: boolean("reflect_in_balance").default(false).notNull(),
+  cashEntryId: uuid("cash_entry_id").references(() => cashEntries.id),
+  note: text("note"),
+  createdById: uuid("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const reimbursementProviders = pgTable("reimbursement_providers", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull().unique(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// an expense/transaction associated with a reimbursement from a provider.
+// sourceType: 'order_payment' | 'expense'
+export const reimbursements = pgTable("reimbursements", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  providerId: uuid("provider_id").references(() => reimbursementProviders.id).notNull(),
+  sourceType: text("source_type").notNull(),
+  sourceId: uuid("source_id"),
+  sourceLabel: text("source_label"),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  receivedDate: date("received_date"),
   note: text("note"),
   createdById: uuid("created_by_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -482,6 +539,11 @@ export const schema = {
   inventoryAlerts,
   attachments,
   cashEntries,
+  expenses,
+  itemDepartments,
+  grants,
+  reimbursementProviders,
+  reimbursements,
   notificationRecipients,
   notificationLog,
   auditLog,
@@ -504,5 +566,10 @@ export type StockMovement = typeof stockMovements.$inferSelect;
 export type InventoryAlert = typeof inventoryAlerts.$inferSelect;
 export type Attachment = typeof attachments.$inferSelect;
 export type CashEntry = typeof cashEntries.$inferSelect;
+export type Expense = typeof expenses.$inferSelect;
+export type ItemDepartment = typeof itemDepartments.$inferSelect;
+export type Grant = typeof grants.$inferSelect;
+export type ReimbursementProvider = typeof reimbursementProviders.$inferSelect;
+export type Reimbursement = typeof reimbursements.$inferSelect;
 export type NotificationRecipient = typeof notificationRecipients.$inferSelect;
 export type NotificationLog = typeof notificationLog.$inferSelect;

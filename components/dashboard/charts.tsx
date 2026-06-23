@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { formatINR } from "@/lib/utils";
-import { BarChart3, PieChart as PieIcon, Boxes } from "lucide-react";
+import { PieChart as PieIcon, Boxes } from "lucide-react";
 
 // Pleasant, dark/light-friendly palette for chart series.
 const PALETTE = [
@@ -75,96 +75,20 @@ function ChartTooltip({
   );
 }
 
-type DeptDatum = { name: string; open: number; done: number };
 type ValueDatum = { name: string; value: number };
 
 export function DashboardCharts({
-  byDepartment,
   topVendors,
   byCategory,
 }: {
-  byDepartment: DeptDatum[];
   topVendors: ValueDatum[];
   byCategory: ValueDatum[];
 }) {
-  const hasDept = byDepartment.some((d) => d.open + d.done > 0);
   const hasVendors = topVendors.some((v) => v.value > 0);
   const hasCategory = byCategory.some((c) => c.value > 0);
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      {/* Tasks by department — grouped horizontal bars */}
-      <Card className="lg:col-span-1">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Tasks by department</CardTitle>
-          <CardDescription>Open vs. completed work</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {hasDept ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart
-                data={byDepartment}
-                layout="vertical"
-                margin={{ top: 4, right: 12, left: 4, bottom: 0 }}
-                barGap={2}
-              >
-                <CartesianGrid
-                  horizontal={false}
-                  stroke={GRID}
-                  strokeDasharray="3 3"
-                />
-                <XAxis
-                  type="number"
-                  allowDecimals={false}
-                  stroke={AXIS}
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  width={92}
-                  stroke={AXIS}
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip
-                  cursor={{ fill: "hsl(var(--muted) / 0.4)" }}
-                  content={<ChartTooltip />}
-                />
-                <Legend
-                  iconType="circle"
-                  iconSize={8}
-                  wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
-                />
-                <Bar
-                  dataKey="open"
-                  name="Open"
-                  fill="#6366f1"
-                  radius={[0, 4, 4, 0]}
-                  barSize={10}
-                />
-                <Bar
-                  dataKey="done"
-                  name="Done"
-                  fill="#22c55e"
-                  radius={[0, 4, 4, 0]}
-                  barSize={10}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <EmptyState
-              icon={<BarChart3 className="h-6 w-6" />}
-              title="No tasks yet"
-              description="Work items will appear here once created."
-            />
-          )}
-        </CardContent>
-      </Card>
-
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {/* Spend by vendor — donut */}
       <Card className="lg:col-span-1">
         <CardHeader className="pb-2">

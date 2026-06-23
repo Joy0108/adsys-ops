@@ -9,6 +9,8 @@ import {
   Settings,
   Stamp,
   History,
+  HandCoins,
+  FolderKanban,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,6 +22,8 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   inventory: Boxes,
   vendors: Store,
   finance: Wallet,
+  grants: HandCoins,
+  projects: FolderKanban,
   insights: Sparkles,
   activity: History,
   settings: Settings,

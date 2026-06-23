@@ -6,6 +6,8 @@ import {
 } from "@/lib/db/schema";
 import { writeAudit } from "./audit";
 import { createInventoryItem, receiveStock, reverseStock } from "./inventory";
+import { setItemDepartments } from "./item-departments";
+import { csvDate, csvNum, rowGetter } from "@/lib/csv";
 
 // ---------------------------------------------------------------- requests
 export async function listPurchaseRequests(filters?: { status?: string; q?: string }) {
@@ -29,17 +31,20 @@ export async function listPurchaseRequests(filters?: { status?: string; q?: stri
 
 export type CreatePurchaseRequestInput = {
   itemText: string; qty?: number | null; unit?: string | null; purpose?: string | null;
-  departmentId?: string | null; requestedById?: string | null; urgency?: string; status?: string; source?: string;
+  departmentId?: string | null; departmentIds?: string[]; requestedById?: string | null;
+  urgency?: string; status?: string; source?: string;
 };
 
 export async function createPurchaseRequest(input: CreatePurchaseRequestInput, actorId?: string | null) {
   const db = await getDb();
+  const deptIds = input.departmentIds?.length ? input.departmentIds : input.departmentId ? [input.departmentId] : [];
   const [row] = await db.insert(purchaseRequests).values({
     itemText: input.itemText, qty: input.qty ?? undefined, unit: input.unit ?? undefined,
-    purpose: input.purpose ?? undefined, departmentId: input.departmentId ?? undefined,
+    purpose: input.purpose ?? undefined, departmentId: deptIds[0] ?? undefined,
     requestedById: input.requestedById ?? undefined, urgency: (input.urgency as any) ?? "normal",
     status: (input.status as any) ?? "requested", source: (input.source as any) ?? "manual",
   }).returning();
+  if (deptIds.length) await setItemDepartments("purchase_request", row.id, deptIds);
   await writeAudit({ actorId, action: "create", entityType: "purchase_request", entityId: row.id, after: row });
   return row;
 }
@@ -81,6 +86,7 @@ export type CreateOrderInput = {
   poId?: string | null;
   vendorId?: string | null;
   departmentId?: string | null;
+  departmentIds?: string[];
   status?: string; // 'draft' | 'ordered' | 'delivered'
   poDate?: string | null;
   expDelivery?: string | null;
@@ -136,10 +142,11 @@ export async function createOrder(input: CreateOrderInput, actorId?: string | nu
   const db = await getDb();
   // New orders ALWAYS start as a draft awaiting approval — they cannot be created
   // directly as ordered/delivered. Approval happens in the Approvals tab.
+  const deptIds = input.departmentIds?.length ? input.departmentIds : input.departmentId ? [input.departmentId] : [];
   const [order] = await db.insert(purchaseOrders).values({
     poId: input.poId ?? undefined,
     vendorId: input.vendorId ?? undefined,
-    departmentId: input.departmentId ?? undefined,
+    departmentId: deptIds[0] ?? undefined,
     poDate: input.poDate ?? new Date().toISOString().slice(0, 10),
     expDelivery: input.expDelivery ?? undefined,
     paymentTerms: input.paymentTerms ?? undefined,
@@ -149,6 +156,7 @@ export async function createOrder(input: CreateOrderInput, actorId?: string | nu
     appliedToInventory: false,
     createdBy: actorId ?? undefined,
   }).returning();
+  if (deptIds.length) await setItemDepartments("order", order.id, deptIds);
 
   for (const it of input.items) {
     await db.insert(orderItems).values({
@@ -283,7 +291,10 @@ export async function updateOrder(orderId: string, input: Partial<CreateOrderInp
     ...(input.expDelivery !== undefined ? { expDelivery: input.expDelivery ?? null } : {}),
     ...(input.paymentTerms !== undefined ? { paymentTerms: input.paymentTerms ?? null } : {}),
     ...(input.notes !== undefined ? { notes: input.notes ?? null } : {}),
+    ...(input.departmentIds?.length ? { departmentId: input.departmentIds[0] } : {}),
   }).where(eq(purchaseOrders.id, orderId));
+
+  if (input.departmentIds) await setItemDepartments("order", orderId, input.departmentIds);
 
   // replace line items only when the order hasn't been applied to inventory
   if (input.items && !before.appliedToInventory) {
@@ -336,6 +347,121 @@ export async function deleteOrderPayment(id: string, actorId?: string | null) {
   const db = await getDb();
   await db.delete(orderPayments).where(eq(orderPayments.id, id));
   await writeAudit({ actorId, action: "delete", entityType: "order_payment", entityId: id });
+}
+
+/** Reset to null: wipe every payment logged against an order (paid -> 0). */
+export async function clearOrderPayments(orderId: string, actorId?: string | null) {
+  const db = await getDb();
+  const before = await db.select().from(orderPayments).where(eq(orderPayments.orderId, orderId));
+  await db.delete(orderPayments).where(eq(orderPayments.orderId, orderId));
+  await writeAudit({ actorId, action: "reset", entityType: "order_payment", entityId: orderId, before, after: { cleared: before.length } });
+  return { cleared: before.length };
+}
+
+/** Edit an existing installment (amount / date / note). Recomputes everywhere. */
+export async function updateOrderPayment(
+  id: string,
+  patch: { amount?: number; paidOn?: string; note?: string | null },
+  actorId?: string | null,
+) {
+  if (patch.amount !== undefined && !(patch.amount > 0)) throw new Error("Payment amount must be positive.");
+  const db = await getDb();
+  const [before] = await db.select().from(orderPayments).where(eq(orderPayments.id, id));
+  if (!before) throw new Error("Payment not found.");
+  const [row] = await db.update(orderPayments).set({
+    ...(patch.amount !== undefined ? { amount: String(patch.amount.toFixed(2)) } : {}),
+    ...(patch.paidOn !== undefined ? { paidOn: patch.paidOn } : {}),
+    ...(patch.note !== undefined ? { note: patch.note ?? null } : {}),
+  }).where(eq(orderPayments.id, id)).returning();
+  await writeAudit({ actorId, action: "update", entityType: "order_payment", entityId: id, before, after: row });
+  return row;
+}
+
+export const ORDER_IMPORT_HEADERS = [
+  "PO ID", "Vendor", "Department", "Item", "Qty", "Unit", "Unit cost", "Status", "Order date", "Expected delivery", "Payment terms",
+];
+
+/** Bulk-import orders. Rows sharing a PO ID become one order with many line items
+ *  (blank PO ID = its own order). Vendors/departments matched by name (vendors
+ *  are created if missing). Imported orders are recorded with their given status;
+ *  "delivered" rows are marked settled-to-inventory WITHOUT changing stock counts
+ *  (historical import — adjust stock via withdrawals/new orders if needed). */
+export async function importOrders(rows: Record<string, string>[], actorId?: string | null) {
+  const db = await getDb();
+  const vrows = await db.select({ id: vendors.id, name: vendors.name }).from(vendors);
+  const vendorByName = new Map(vrows.map((v) => [v.name.toLowerCase(), v.id]));
+  const drows = await db.select({ id: departments.id, name: departments.name }).from(departments);
+  const deptByName = new Map(drows.map((d) => [d.name.toLowerCase(), d.id]));
+
+  async function resolveVendor(name: string): Promise<string | null> {
+    if (!name) return null;
+    const k = name.toLowerCase();
+    const hit = vendorByName.get(k);
+    if (hit) return hit;
+    const [v] = await db.insert(vendors).values({ name }).returning();
+    vendorByName.set(k, v.id);
+    return v.id;
+  }
+
+  // group rows by PO ID (blank => its own order)
+  const groups = new Map<string, Record<string, string>[]>();
+  let blank = 0;
+  for (const row of rows) {
+    const pid = rowGetter(row)("po id", "poid", "po", "order id");
+    const key = pid ? `po:${pid}` : `_${blank++}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(row);
+  }
+
+  const valid = new Set(["draft", "ordered", "delivered", "cancelled"]);
+  let created = 0, lines = 0, skipped = 0;
+  const errors: string[] = [];
+  let gi = 0;
+  for (const grp of Array.from(groups.values())) {
+    gi++;
+    const hg = rowGetter(grp[0]);
+    const itemRows = grp.map((r) => rowGetter(r)).filter((g) => g("item", "item name", "product"));
+    if (itemRows.length === 0) { skipped++; continue; }
+    try {
+      const vendorId = await resolveVendor(hg("vendor", "vendor name"));
+      const deptId = deptByName.get(hg("department").toLowerCase()) ?? null;
+      let status = hg("status").toLowerCase();
+      if (!valid.has(status)) status = "ordered";
+      const today = new Date().toISOString().slice(0, 10);
+      const [order] = await db.insert(purchaseOrders).values({
+        poId: hg("po id", "poid", "po", "order id") || undefined,
+        vendorId: vendorId ?? undefined,
+        departmentId: deptId ?? undefined,
+        poDate: csvDate(hg("order date", "po date", "date")) ?? today,
+        expDelivery: csvDate(hg("expected delivery", "expected", "exp delivery")) ?? undefined,
+        paymentTerms: hg("payment terms") || undefined,
+        status: status as any,
+        approvalStatus: status === "draft" ? "pending" : "approved",
+        approvedAt: status === "draft" ? undefined : new Date(),
+        appliedToInventory: status === "delivered",
+        deliveredOn: status === "delivered" ? (csvDate(hg("delivered on", "delivered")) ?? today) : undefined,
+        createdBy: actorId ?? undefined,
+      }).returning();
+      if (deptId) await setItemDepartments("order", order.id, [deptId]);
+      for (const g of itemRows) {
+        const cost = csvNum(g("unit cost", "unitcost", "cost", "price"));
+        await db.insert(orderItems).values({
+          orderId: order.id,
+          itemName: g("item", "item name", "product"),
+          qty: csvNum(g("qty", "quantity")) ?? 1,
+          unit: g("unit") || undefined,
+          unitCost: cost != null ? String(cost) : undefined,
+          createdInventory: false,
+        });
+        lines++;
+      }
+      created++;
+    } catch (e) {
+      errors.push(`Order ${gi}: ${(e as Error).message}`);
+    }
+  }
+  await writeAudit({ actorId, action: "import", entityType: "purchase_order", after: { created, lines } });
+  return { created, skipped, errors: errors.slice(0, 25) };
 }
 
 export async function procurementStats() {

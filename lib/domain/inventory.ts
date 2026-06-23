@@ -3,6 +3,7 @@ import { and, desc, eq, ilike } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { departments, inventoryAlerts, inventoryItems, stockMovements } from "@/lib/db/schema";
 import { expiryTier } from "@/lib/utils";
+import { csvDate, csvNum, rowGetter } from "@/lib/csv";
 import { writeAudit } from "./audit";
 import { notifyReorder } from "./notifications";
 
@@ -187,6 +188,42 @@ export async function resolveAlert(id: string, actorId?: string | null) {
   const db = await getDb();
   await db.update(inventoryAlerts).set({ status: "resolved" }).where(eq(inventoryAlerts.id, id));
   await writeAudit({ actorId, action: "resolve", entityType: "inventory_alert", entityId: id });
+}
+
+export const INVENTORY_IMPORT_HEADERS = [
+  "Name", "SKU", "Category", "Department", "Location", "Unit", "Pack size", "On hand", "Reorder level", "Expiry date",
+];
+
+/** Bulk-import inventory items from parsed CSV rows. Department matched by name. */
+export async function importInventory(rows: Record<string, string>[], actorId?: string | null) {
+  const db = await getDb();
+  const depts = await db.select({ id: departments.id, name: departments.name }).from(departments);
+  const deptByName = new Map(depts.map((d) => [d.name.toLowerCase(), d.id]));
+  let created = 0, skipped = 0;
+  const errors: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const g = rowGetter(rows[i]);
+    const name = g("name", "item", "item name", "product");
+    if (!name) { skipped++; continue; }
+    try {
+      await createInventoryItem({
+        name,
+        sku: g("sku") || null,
+        category: g("category") || null,
+        departmentId: deptByName.get(g("department").toLowerCase()) ?? null,
+        location: g("location", "rack") || null,
+        unit: g("unit") || null,
+        packSize: g("pack size", "packsize") || null,
+        onHand: csvNum(g("on hand", "onhand", "quantity", "stock", "qty")) ?? 0,
+        reorderLevel: csvNum(g("reorder level", "reorder", "reorderlevel")),
+        expiryDate: csvDate(g("expiry date", "expiry", "expires")),
+      }, actorId);
+      created++;
+    } catch (e) {
+      errors.push(`Row ${i + 2}: ${(e as Error).message}`);
+    }
+  }
+  return { created, skipped, errors: errors.slice(0, 25) };
 }
 
 export async function inventoryStats() {

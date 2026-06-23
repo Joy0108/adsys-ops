@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import {
   createVendor,
   updateVendor,
+  importVendors,
   type CreateVendorInput,
 } from "@/lib/domain/vendors";
 import {
@@ -129,4 +130,12 @@ export async function deleteAttachmentAction(id: string) {
   await deleteAttachment(id, u?.id);
   revalidatePath("/vendors");
   return { ok: true as const };
+}
+
+// ------------------------------------------------------------ CSV import
+export async function importVendorsAction(rows: Record<string, string>[]) {
+  const u = await getCurrentUser();
+  const res = await importVendors(rows, u?.id);
+  touch();
+  return res;
 }

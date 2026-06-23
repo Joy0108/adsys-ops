@@ -57,7 +57,8 @@ async function main() {
   console.log(`Seeding (${MODE})…`);
 
   for (const t of [
-    "audit_log", "notification_log", "notification_recipients", "attachments", "cash_entries",
+    "audit_log", "notification_log", "notification_recipients", "reimbursements",
+    "reimbursement_providers", "grants", "item_departments", "expenses", "attachments", "cash_entries",
     "inventory_alerts", "stock_movements",
     "order_payments", "order_items", "purchase_orders", "purchase_requests",
     "work_item_assignees", "work_items", "inventory_items",
@@ -141,14 +142,18 @@ async function main() {
     .map((x) => ({ workItemId: x.row.id, userId: userKey(x.key)! }));
   if (assignees.length) await db.insert(schema.workItemAssignees).values(assignees);
 
-  // purchase requests
-  await db.insert(schema.purchaseRequests).values(
+  // purchase requests (+ department tag)
+  const prRows = await db.insert(schema.purchaseRequests).values(
     data.purchaseRequests.map((p) => ({
       itemText: p.itemText, qty: p.qty ?? undefined, unit: p.unit ?? undefined,
       purpose: p.purpose ?? undefined, departmentId: p.department ? deptId.get(p.department) : undefined,
       requestedById: userKey(p.requestedByKey), urgency: p.urgency, status: p.status, source: "manual" as const,
     })),
-  );
+  ).returning();
+  const prDeptTags = prRows
+    .map((r) => ({ entityType: "purchase_request" as const, entityId: r.id, departmentId: r.departmentId }))
+    .filter((x) => x.departmentId) as { entityType: string; entityId: string; departmentId: string }[];
+  if (prDeptTags.length) await db.insert(schema.itemDepartments).values(prDeptTags);
 
   // group seeded rows: same PO-ID = ONE order with many line items; blank PO-ID = its own order
   const today = new Date().toISOString().slice(0, 10);
@@ -169,10 +174,11 @@ async function main() {
     const head = lines[0];
     const status = (head.status as string) ?? "ordered";
     const headKey = String(head.itemText ?? "").toLowerCase();
+    const orderDeptId = invDeptByName.get(headKey) ?? deptForCategory(null);
     const [order] = await db.insert(schema.purchaseOrders).values({
       poId: head.zohoPoId ?? undefined,
       vendorId: head.vendorName ? vendorId.get(String(head.vendorName).toLowerCase()) : undefined,
-      departmentId: invDeptByName.get(headKey) ?? deptForCategory(null),
+      departmentId: orderDeptId,
       poDate: head.poDate ?? undefined,
       paymentTerms: head.paymentTerms ?? undefined,
       pocText: head.pocText ?? undefined,
@@ -185,6 +191,9 @@ async function main() {
       approvalStatus: status === "draft" ? "pending" : "approved",
       approvedAt: status === "draft" ? undefined : new Date(),
     }).returning();
+    if (orderDeptId) {
+      await db.insert(schema.itemDepartments).values({ entityType: "order", entityId: order.id, departmentId: orderDeptId });
+    }
 
     let total = 0;
     for (const line of lines) {
@@ -225,6 +234,16 @@ async function main() {
     email: "ops@example.com", label: "Ops inbox", active: true,
   });
 
+  // reimbursement providers + a couple grants
+  await db.insert(schema.reimbursementProviders).values([
+    { name: "FITT", notes: "Foundation for Innovation and Technology Transfer" },
+    { name: "BFI (Pfizer program)", notes: "Biotech reimbursement program" },
+  ]);
+  await db.insert(schema.grants).values([
+    { name: "Seed Grant 2026", provider: "BIRAC", value: "2500000.00", receivedDate: "2026-02-15", reflectInBalance: false, note: "Tracked separately; not yet in balance" },
+    { name: "Innovation Grant", provider: "DST", value: "1500000.00", receivedDate: "2026-04-10", reflectInBalance: false },
+  ]);
+
   // a few activity-log entries so the Activity tab isn't empty on first load
   const aAdmin = userRows.find((u) => u.role === "admin")?.id;
   const aMgr = userRows.find((u) => u.role === "manager")?.id;
@@ -259,7 +278,8 @@ async function main() {
   for (const name of [
     "departments", "users", "work_items", "work_item_assignees", "vendors",
     "items_master", "purchase_orders", "order_items", "order_payments", "purchase_requests",
-    "inventory_items", "inventory_alerts", "cash_entries",
+    "inventory_items", "inventory_alerts", "cash_entries", "item_departments",
+    "grants", "reimbursement_providers",
   ]) {
     const r: any = await db.execute(sql.raw(`SELECT count(*)::int AS c FROM ${name};`));
     counts[name] = r.rows?.[0]?.c ?? r?.[0]?.c ?? 0;

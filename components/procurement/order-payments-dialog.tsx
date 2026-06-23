@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
-import { Plus, Trash2, Loader2, Wallet } from "lucide-react";
+import { Plus, Trash2, Loader2, Wallet, Pencil, RotateCcw, Check, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,8 @@ import {
   addOrderPaymentAction,
   deleteOrderPaymentAction,
   listOrderPaymentsAction,
+  clearOrderPaymentsAction,
+  updateOrderPaymentAction,
 } from "@/app/(app)/procurement/actions";
 
 type Payment = {
@@ -65,6 +67,12 @@ export function OrderPaymentsDialog({
   const [amount, setAmount] = React.useState("");
   const [note, setNote] = React.useState("");
 
+  // edit-an-installment + reset state
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editAmount, setEditAmount] = React.useState("");
+  const [editDate, setEditDate] = React.useState(today());
+  const [confirmReset, setConfirmReset] = React.useState(false);
+
   const paid = React.useMemo(
     () => payments.reduce((s, p) => s + Number(p.amount), 0),
     [payments],
@@ -84,6 +92,8 @@ export function OrderPaymentsDialog({
       setPaidOn(today());
       setAmount("");
       setNote("");
+      setEditingId(null);
+      setConfirmReset(false);
       void refresh();
     }
   }, [open, refresh]);
@@ -127,6 +137,46 @@ export function OrderPaymentsDialog({
         router.refresh();
       } else {
         toast.error("Could not remove payment.");
+      }
+    });
+  }
+
+  function startEdit(p: Payment) {
+    setEditingId(p.id);
+    setEditAmount(String(Number(p.amount)));
+    setEditDate((p.paidOn ?? today()).slice(0, 10));
+  }
+
+  function saveEdit(p: Payment) {
+    const amt = Number(editAmount);
+    if (!editAmount.trim() || Number.isNaN(amt) || amt <= 0) {
+      toast.error("Enter a positive amount.");
+      return;
+    }
+    startTransition(async () => {
+      const res = await updateOrderPaymentAction(p.id, { amount: amt, paidOn: editDate });
+      if (res.ok) {
+        toast.success("Payment updated.");
+        setEditingId(null);
+        await refresh();
+        router.refresh();
+      } else {
+        toast.error(res.error ?? "Could not update payment.");
+      }
+    });
+  }
+
+  // Reset to null: wipe every installment so they can be re-entered cleanly.
+  function resetAll() {
+    startTransition(async () => {
+      const res = await clearOrderPaymentsAction(orderId);
+      if (res.ok) {
+        toast.success(`Reset — cleared ${res.cleared} payment${res.cleared === 1 ? "" : "s"}.`);
+        setConfirmReset(false);
+        setPayments([]);
+        router.refresh();
+      } else {
+        toast.error("Could not reset payments.");
       }
     });
   }
@@ -235,10 +285,34 @@ export function OrderPaymentsDialog({
 
         {/* existing payments */}
         <div className="space-y-2">
-          <Label className="text-sm font-medium">
-            Installments{" "}
-            <span className="text-muted-foreground">({payments.length})</span>
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-sm font-medium">
+              Installments{" "}
+              <span className="text-muted-foreground">({payments.length})</span>
+            </Label>
+            {payments.length > 0 &&
+              (confirmReset ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">Clear all & start over?</span>
+                  <Button size="sm" variant="destructive" className="h-7" disabled={pending} onClick={resetAll}>
+                    Confirm reset
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-7" onClick={() => setConfirmReset(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-muted-foreground"
+                  onClick={() => setConfirmReset(true)}
+                >
+                  <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                  Reset all
+                </Button>
+              ))}
+          </div>
           {loading ? (
             <div className="flex items-center justify-center py-6 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -255,33 +329,83 @@ export function OrderPaymentsDialog({
               {payments.map((p) => (
                 <div
                   key={p.id}
-                  className="flex items-center gap-3 rounded-md border bg-card/40 px-3 py-2"
+                  className="flex items-center gap-2 rounded-md border bg-card/40 px-3 py-2"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium tabular-nums">
-                        {formatINR(Number(p.amount))}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {fmtDate(p.paidOn)}
-                      </span>
-                    </div>
-                    {p.note && (
-                      <p className="truncate text-xs text-muted-foreground">
-                        {p.note}
-                      </p>
-                    )}
-                  </div>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                    disabled={pending}
-                    onClick={() => removePayment(p)}
-                    aria-label="Delete payment"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  {editingId === p.id ? (
+                    <>
+                      <Input
+                        type="date"
+                        value={editDate}
+                        onChange={(e) => setEditDate(e.target.value)}
+                        className="h-8 w-[140px]"
+                      />
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        value={editAmount}
+                        onChange={(e) => setEditAmount(e.target.value)}
+                        placeholder="Amount"
+                        className="h-8 flex-1"
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 shrink-0 text-success"
+                        disabled={pending}
+                        onClick={() => saveEdit(p)}
+                        aria-label="Save payment"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 shrink-0 text-muted-foreground"
+                        onClick={() => setEditingId(null)}
+                        aria-label="Cancel edit"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium tabular-nums">
+                            {formatINR(Number(p.amount))}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {fmtDate(p.paidOn)}
+                          </span>
+                        </div>
+                        {p.note && (
+                          <p className="truncate text-xs text-muted-foreground">
+                            {p.note}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+                        disabled={pending}
+                        onClick={() => startEdit(p)}
+                        aria-label="Edit payment"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                        disabled={pending}
+                        onClick={() => removePayment(p)}
+                        aria-label="Delete payment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>

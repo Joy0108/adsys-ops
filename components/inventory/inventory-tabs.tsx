@@ -37,6 +37,8 @@ import {
 } from "@/components/ui/select";
 import { ExpiryBadge, AlertTypeBadge } from "@/components/shared/badges";
 import { ExportCsvButton } from "@/components/shared/export-csv-button";
+import { ImportCsvDialog } from "@/components/shared/import-csv-dialog";
+import { importInventoryAction } from "@/app/(app)/inventory/actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/utils";
 import {
@@ -302,6 +304,14 @@ export function InventoryTabs({
               filename="inventory"
               columns={csvColumns}
               rows={filtered}
+            />
+            <ImportCsvDialog
+              title="Import inventory"
+              description="Add inventory items from a CSV. Department is matched by name."
+              templateHeaders={["Name", "SKU", "Category", "Department", "Location", "Unit", "Pack size", "On hand", "Reorder level", "Expiry date"]}
+              sampleRow={{ Name: "Methylene Blue", SKU: "AM/RM/KIT/002", Category: "Bio Chem", Department: "Lab", Location: "Rack 1", Unit: "25 gm", "On hand": "3", "Reorder level": "1", "Expiry date": "2027-11-30" }}
+              action={importInventoryAction}
+              label="Import"
             />
           </div>
 

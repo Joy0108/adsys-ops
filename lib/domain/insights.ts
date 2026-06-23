@@ -1,5 +1,4 @@
 import "server-only";
-import { listWorkItems } from "./work-items";
 import { listPurchaseRequests, listOrders } from "./procurement";
 import { listInventory } from "./inventory";
 
@@ -23,26 +22,13 @@ export type InsightGroup = {
 };
 
 export async function computeInsights(): Promise<InsightGroup[]> {
-  const [tasks, prs, inv, orders] = await Promise.all([
-    listWorkItems(),
+  const [prs, inv, orders] = await Promise.all([
     listPurchaseRequests(),
     listInventory(),
     listOrders(),
   ]);
 
-  // 1) Overdue tasks
-  const overdue = tasks
-    .filter((t) => t.delayDays != null && t.delayDays > 0)
-    .sort((a, b) => (b.delayDays ?? 0) - (a.delayDays ?? 0))
-    .map((t) => ({
-      id: t.id,
-      title: t.title,
-      detail: `${t.departmentName ?? "—"} · ${t.assignees.map((a) => a.name).join(", ") || t.ownerText || "Unassigned"}`,
-      meta: `+${t.delayDays}d overdue`,
-      href: "/tasks?status=delayed",
-    }));
-
-  // 2) Low / at-reorder stock
+  // Low / at-reorder stock
   const low = inv
     .filter((i) => i.isLow)
     .sort((a, b) => a.onHand - b.onHand)
@@ -89,7 +75,6 @@ export async function computeInsights(): Promise<InsightGroup[]> {
     }));
 
   return [
-    { key: "overdue", title: "Overdue tasks", severity: "high", description: "Past their due date and not done", items: overdue },
     { key: "low_stock", title: "Stock running low", severity: "high", description: "At or below reorder level", items: low },
     { key: "stalled_orders", title: "Orders overdue for delivery", severity: "medium", description: "Ordered but past expected delivery", items: stalled },
     { key: "requests", title: "Requests awaiting review", severity: "medium", description: "Purchase requests not yet actioned", items: awaiting },

@@ -12,6 +12,9 @@ import {
   addOrderPayment,
   deleteOrderPayment,
   listOrderPayments,
+  clearOrderPayments,
+  updateOrderPayment,
+  importOrders,
   type CreateOrderInput,
 } from "@/lib/domain/procurement";
 import {
@@ -30,13 +33,21 @@ function revalidateOrderRoutes() {
   revalidatePath("/insights");
 }
 
+// ------------------------------------------------------------ CSV import
+export async function importOrdersAction(rows: Record<string, string>[]) {
+  const u = await getCurrentUser();
+  const res = await importOrders(rows, u?.id);
+  revalidateOrderRoutes();
+  return res;
+}
+
 // ------------------------------------------------------------ requests
 export type CreateRequestInput = {
   itemText: string;
   qty?: number | null;
   unit?: string | null;
   purpose?: string | null;
-  departmentId?: string | null;
+  departmentIds?: string[];
   urgency?: string;
 };
 
@@ -52,7 +63,7 @@ export async function createRequestAction(input: CreateRequestInput) {
       qty: input.qty ?? null,
       unit: input.unit?.trim() || null,
       purpose: input.purpose?.trim() || null,
-      departmentId: input.departmentId || null,
+      departmentIds: input.departmentIds ?? [],
       requestedById: u?.id ?? null,
       urgency: input.urgency || "normal",
       status: "requested",
@@ -186,6 +197,35 @@ export async function deleteOrderPaymentAction(id: string) {
   await deleteOrderPayment(id, u?.id);
   revalidateOrderRoutes();
   return { ok: true as const };
+}
+
+// Reset to null: wipe all payments on an order so they can be re-entered.
+export async function clearOrderPaymentsAction(orderId: string) {
+  const u = await getCurrentUser();
+  const res = await clearOrderPayments(orderId, u?.id);
+  revalidateOrderRoutes();
+  return { ok: true as const, ...res };
+}
+
+// Edit an existing installment (e.g. correct the last transaction).
+export async function updateOrderPaymentAction(
+  id: string,
+  patch: { amount?: number; paidOn?: string; note?: string | null },
+) {
+  const u = await getCurrentUser();
+  if (patch.amount !== undefined && (!(patch.amount > 0) || Number.isNaN(patch.amount))) {
+    return { ok: false as const, error: "Payment amount must be positive." };
+  }
+  if (patch.paidOn !== undefined && !patch.paidOn) {
+    return { ok: false as const, error: "Pick a payment date." };
+  }
+  try {
+    const payment = await updateOrderPayment(id, patch, u?.id);
+    revalidateOrderRoutes();
+    return { ok: true as const, payment };
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : "Could not update payment." };
+  }
 }
 
 export async function listOrderPaymentsAction(orderId: string) {

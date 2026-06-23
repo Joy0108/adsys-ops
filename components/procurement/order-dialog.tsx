@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { DepartmentPicker } from "@/components/procurement/department-picker";
 import {
   createOrderAction,
   updateOrderAction,
@@ -37,7 +38,7 @@ import type {
 } from "@/lib/domain/procurement";
 
 type VendorOption = { id: string; name: string };
-type DeptOption = { id: string; name: string };
+type DeptOption = { id: string; name: string; color?: string | null };
 type InventoryOption = {
   id: string;
   name: string;
@@ -75,7 +76,6 @@ export type EditableOrder = {
 
 const NEW_ITEM = "__new__";
 const NO_VENDOR = "__none__";
-const NO_DEPT = "__none__";
 const CATEGORY_OPTIONS = ["Bio Chem", "Lab Component", "Test Kit", "Other"];
 
 type Line = {
@@ -170,7 +170,8 @@ export function OrderDialog({
       return {
         poId: order.poId ?? "",
         vendorId: order.vendorId ?? NO_VENDOR,
-        departmentId: order.departmentId ?? NO_DEPT,
+        // listOrders only exposes a single departmentId; prefill with it.
+        departmentIds: order.departmentId ? [order.departmentId] : [],
         poDate: order.poDate ?? today(),
         expDelivery: order.expDelivery ?? "",
         paymentTerms: order.paymentTerms ?? "",
@@ -184,7 +185,7 @@ export function OrderDialog({
     return {
       poId: "",
       vendorId: NO_VENDOR,
-      departmentId: NO_DEPT,
+      departmentIds: [] as string[],
       poDate: today(),
       expDelivery: "",
       paymentTerms: "",
@@ -197,7 +198,7 @@ export function OrderDialog({
 
   const [poId, setPoId] = React.useState("");
   const [vendorId, setVendorId] = React.useState<string>(NO_VENDOR);
-  const [departmentId, setDepartmentId] = React.useState<string>(NO_DEPT);
+  const [departmentIds, setDepartmentIds] = React.useState<string[]>([]);
   const [poDate, setPoDate] = React.useState(today());
   const [expDelivery, setExpDelivery] = React.useState("");
   const [paymentTerms, setPaymentTerms] = React.useState("");
@@ -209,7 +210,7 @@ export function OrderDialog({
     const v = initial();
     setPoId(v.poId);
     setVendorId(v.vendorId);
-    setDepartmentId(v.departmentId);
+    setDepartmentIds(v.departmentIds);
     setPoDate(v.poDate);
     setExpDelivery(v.expDelivery);
     setPaymentTerms(v.paymentTerms);
@@ -311,7 +312,7 @@ export function OrderDialog({
     const header = {
       poId: poId.trim() || null,
       vendorId: vendorId === NO_VENDOR ? null : vendorId,
-      departmentId: departmentId === NO_DEPT ? null : departmentId,
+      departmentIds,
       status,
       poDate: poDate || null,
       expDelivery: expDelivery || null,
@@ -422,20 +423,12 @@ export function OrderDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
-              <Label>Department</Label>
-              <Select value={departmentId} onValueChange={setDepartmentId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select department…" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_DEPT}>No department</SelectItem>
-                  {departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label>Departments</Label>
+              <DepartmentPicker
+                departments={departments}
+                value={departmentIds}
+                onChange={setDepartmentIds}
+              />
             </div>
             {isEdit ? (
               <div className="grid gap-1.5">

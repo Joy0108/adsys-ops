@@ -1,4 +1,4 @@
-import { Wallet, IndianRupee, Receipt, Scale } from "lucide-react";
+import { Wallet, Receipt, Scale, HandCoins, Clock, ShieldCheck } from "lucide-react";
 
 import { PageHeader } from "@/components/shell/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -9,11 +9,13 @@ import {
   expensesInRange,
   listCashEntries,
 } from "@/lib/domain/finance";
-import { formatINR } from "@/lib/utils";
-import { cn } from "@/lib/utils";
+import { listExpenses } from "@/lib/domain/expenses";
+import { listDepartments } from "@/lib/domain/lookups";
+import { formatINR, cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { FinanceView, type ActivePeriod } from "@/components/finance/finance-view";
 import { AddFundsDialog } from "@/components/finance/add-funds-dialog";
+import { ExpenseDialog } from "@/components/finance/expense-dialog";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +37,14 @@ export default async function FinancePage({
   const from = first(sp.from);
   const to = first(sp.to);
 
-  const [summary, months, cashEntries] = await Promise.all([
-    financeSummary(),
-    availableMonths(),
-    listCashEntries(),
-  ]);
+  const [summary, months, cashEntries, expenses, departments] =
+    await Promise.all([
+      financeSummary(),
+      availableMonths(),
+      listCashEntries(),
+      listExpenses(),
+      listDepartments(),
+    ]);
 
   // Custom range takes precedence when both ends are present.
   let period: ActivePeriod;
@@ -49,9 +54,12 @@ export default async function FinancePage({
       mode: "range",
       total: range.total,
       byDepartment: range.byDepartment,
-      payments: range.payments,
-      from: range.start,
-      to: range.end,
+      transactions: range.transactions,
+      reimbursements: range.reimbursements,
+      reimbursementsTotal: range.reimbursementsTotal,
+      // expensesInRange normalises the order; mirror that here.
+      from: from <= to ? from : to,
+      to: from <= to ? to : from,
     };
   } else {
     const month = rawMonth || months[0] || currentMonth();
@@ -60,29 +68,40 @@ export default async function FinancePage({
       mode: "month",
       total: monthly.total,
       byDepartment: monthly.byDepartment,
-      payments: monthly.payments,
-      month: monthly.month,
+      transactions: monthly.transactions,
+      reimbursements: monthly.reimbursements,
+      reimbursementsTotal: monthly.reimbursementsTotal,
+      month,
     };
   }
 
   const netPositive = summary.netBalance >= 0;
+  const deptOptions = departments.map((d) => ({
+    id: d.id,
+    name: d.name,
+    color: d.color,
+  }));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Finance"
-        description="Cashflow, funds and department-wise expenses"
-        actions={<AddFundsDialog />}
+        description="Cashflow, expenses, reimbursements and net position"
+        actions={
+          <>
+            <AddFundsDialog />
+            <ExpenseDialog departments={deptOptions} />
+          </>
+        }
       />
 
-      {/* Net balance + supporting stats */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
-        {/* Prominent net balance card */}
+      {/* Prominent net-balance card group */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card
           className={cn(
-            "relative overflow-hidden p-5 lg:row-span-1",
+            "relative overflow-hidden p-5",
             netPositive
-              ? "border-success/30 bg-success/5"
+              ? "border-border bg-card"
               : "border-destructive/30 bg-destructive/5",
           )}
         >
@@ -93,24 +112,43 @@ export default async function FinancePage({
             <Scale
               className={cn(
                 "h-4 w-4",
-                netPositive ? "text-success" : "text-destructive",
+                netPositive ? "text-muted-foreground" : "text-destructive",
               )}
             />
           </div>
           <div
             className={cn(
               "mt-2 text-3xl font-semibold tracking-tight tabular-nums",
-              netPositive ? "text-success" : "text-destructive",
+              netPositive ? "text-foreground" : "text-destructive",
             )}
           >
             {formatINR(summary.netBalance)}
           </div>
           <div className="mt-1.5 text-[11px] text-muted-foreground">
-            Funds {formatINR(summary.totalFunds)} − Paid{" "}
-            {formatINR(summary.totalPaid)}
+            Funds {formatINR(summary.totalFunds)} − Expenses{" "}
+            {formatINR(summary.netExpenses)}
           </div>
         </Card>
 
+        <Card className="relative overflow-hidden border-success/30 bg-success/5 p-5">
+          <div className="flex items-start justify-between">
+            <span className="text-xs font-medium text-muted-foreground">
+              Net balance after reimbursement
+            </span>
+            <ShieldCheck className="h-4 w-4 text-success" />
+          </div>
+          <div className="mt-2 text-3xl font-semibold tracking-tight tabular-nums text-success">
+            {formatINR(summary.netBalanceAfterReimbursement)}
+          </div>
+          <div className="mt-1.5 text-[11px] text-muted-foreground">
+            Net balance + Reimbursements{" "}
+            {formatINR(summary.reimbursementsReceived)}
+          </div>
+        </Card>
+      </div>
+
+      {/* Supporting stats */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Total funds"
           value={formatINR(summary.totalFunds)}
@@ -119,10 +157,17 @@ export default async function FinancePage({
           tone="info"
         />
         <StatCard
-          label="Total paid"
-          value={formatINR(summary.totalPaid)}
-          hint="Installments settled to vendors"
-          icon={<IndianRupee className="h-4 w-4" />}
+          label="Net expenses"
+          value={formatINR(summary.netExpenses)}
+          hint="Payments paid + recorded expenses"
+          icon={<Receipt className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Reimbursements received"
+          value={formatINR(summary.reimbursementsReceived)}
+          hint="Recovered from providers"
+          icon={<HandCoins className="h-4 w-4" />}
+          tone="success"
         />
         <StatCard
           label="Pending payments"
@@ -132,7 +177,7 @@ export default async function FinancePage({
               ? "Outstanding across active orders"
               : "Nothing outstanding"
           }
-          icon={<Receipt className="h-4 w-4" />}
+          icon={<Clock className="h-4 w-4" />}
           tone="warning"
         />
       </div>
@@ -142,6 +187,7 @@ export default async function FinancePage({
         period={period}
         availableMonths={months}
         cashEntries={cashEntries}
+        expenses={expenses}
       />
     </div>
   );

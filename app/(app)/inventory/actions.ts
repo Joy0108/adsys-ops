@@ -7,6 +7,7 @@ import {
   resolveAlert,
   createInventoryItem,
   updateInventoryItem,
+  importInventory,
   type CreateInventoryInput,
 } from "@/lib/domain/inventory";
 
@@ -86,4 +87,11 @@ export async function updateItemAction(
 
   revalidate();
   return { ok: true as const, item: row };
+}
+
+export async function importInventoryAction(rows: Record<string, string>[]) {
+  const actor = await getCurrentUser();
+  const res = await importInventory(rows, actor?.id);
+  revalidate();
+  return res;
 }

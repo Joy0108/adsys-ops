@@ -24,6 +24,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ExportCsvButton } from "@/components/shared/export-csv-button";
+import { ImportCsvDialog } from "@/components/shared/import-csv-dialog";
+import { importVendorsAction } from "@/app/(app)/vendors/actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cn, formatINR } from "@/lib/utils";
 import { VendorDetail } from "./vendor-detail";
@@ -190,6 +192,14 @@ export function VendorsView({
                 columns={csvColumns}
                 rows={filtered}
                 label="CSV"
+              />
+              <ImportCsvDialog
+                title="Import vendors"
+                description="Add vendors from a CSV. Existing vendors (by name) are skipped."
+                templateHeaders={["Name", "Contact person", "Phone", "Email", "City", "Payment terms", "Lead time days", "Status", "Rating", "Onboarded on", "Certifications", "Notes"]}
+                sampleRow={{ Name: "Acme Supplies", "Contact person": "Jane Doe", Phone: "+91 90000 00000", Email: "sales@acme.example", City: "Pune", "Payment terms": "Net 30", "Lead time days": "5", Status: "active", Rating: "4" }}
+                action={importVendorsAction}
+                label="Import"
               />
             </div>
 

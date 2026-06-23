@@ -25,9 +25,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DepartmentPicker } from "@/components/procurement/department-picker";
 import { createRequestAction } from "@/app/(app)/procurement/actions";
 
-type DeptOption = { id: string; name: string };
+type DeptOption = { id: string; name: string; color?: string | null };
 
 const URGENCY_OPTIONS = [
   { value: "low", label: "Low" },
@@ -52,7 +53,7 @@ export function RequestCreateDialog({
   const [itemText, setItemText] = React.useState("");
   const [qty, setQty] = React.useState("");
   const [unit, setUnit] = React.useState("");
-  const [departmentId, setDepartmentId] = React.useState<string>("");
+  const [departmentIds, setDepartmentIds] = React.useState<string[]>([]);
   const [urgency, setUrgency] = React.useState("normal");
   const [purpose, setPurpose] = React.useState("");
 
@@ -60,7 +61,7 @@ export function RequestCreateDialog({
     setItemText("");
     setQty("");
     setUnit("");
-    setDepartmentId("");
+    setDepartmentIds([]);
     setUrgency("normal");
     setPurpose("");
   }
@@ -82,7 +83,7 @@ export function RequestCreateDialog({
         qty: parsedQty,
         unit,
         purpose,
-        departmentId: departmentId || null,
+        departmentIds,
         urgency,
       });
       if (res.ok) {
@@ -157,19 +158,13 @@ export function RequestCreateDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
-              <Label>Department</Label>
-              <Select value={departmentId} onValueChange={setDepartmentId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label>Departments</Label>
+              <DepartmentPicker
+                departments={departments}
+                value={departmentIds}
+                onChange={setDepartmentIds}
+                placeholder="Select…"
+              />
             </div>
             <div className="grid gap-1.5">
               <Label>Urgency</Label>

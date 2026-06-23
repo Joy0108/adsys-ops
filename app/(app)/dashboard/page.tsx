@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { format } from "date-fns";
 import {
-  AlertTriangle,
   ArrowUpRight,
   BadgeIndianRupee,
-  CheckSquare,
   Clock,
   IndianRupee,
   PackageMinus,
@@ -29,7 +27,7 @@ export default async function DashboardPage() {
     listOrders(),
   ]);
 
-  const { work, proc, inv, insights } = summary;
+  const { proc, inv, insights } = summary;
   const firstName = user?.name?.split(/\s+/)[0] ?? "there";
   const today = format(new Date(), "EEEE, d MMMM yyyy");
   const recentOrders = orders.slice(0, 6);
@@ -41,23 +39,8 @@ export default async function DashboardPage() {
         description={`Here's your operations snapshot for ${today}.`}
       />
 
-      {/* Stat grid — two balanced rows of four */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <StatCard
-          label="Open tasks"
-          value={work.open}
-          hint={`${work.completionRate}% completion rate`}
-          icon={<CheckSquare className="h-4 w-4" />}
-        />
-        <StatCard
-          label="Delayed"
-          value={work.delayed}
-          hint={
-            work.delayed > 0 ? "Past due — needs attention" : "Nothing overdue"
-          }
-          tone="destructive"
-          icon={<AlertTriangle className="h-4 w-4" />}
-        />
+      {/* Stat grid */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3">
         <StatCard
           label="Pending requests"
           value={proc.pendingRequests}
@@ -137,7 +120,6 @@ export default async function DashboardPage() {
 
       {/* Charts */}
       <DashboardCharts
-        byDepartment={work.byDepartment}
         topVendors={proc.topVendors}
         byCategory={inv.byCategory}
       />

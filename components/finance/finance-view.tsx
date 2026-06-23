@@ -18,6 +18,7 @@ import {
 } from "recharts";
 import {
   CalendarRange,
+  HandCoins,
   PieChart as PieIcon,
   Receipt,
   Trash2,
@@ -48,14 +49,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ExportCsvButton } from "@/components/shared/export-csv-button";
-import { formatINR } from "@/lib/utils";
-import { cn } from "@/lib/utils";
-import { deleteCashEntryAction } from "@/app/(app)/finance/actions";
+import { formatINR, cn } from "@/lib/utils";
+import {
+  deleteCashEntryAction,
+  deleteExpenseAction,
+} from "@/app/(app)/finance/actions";
 
 // Pleasant, dark/light-friendly palette for chart series.
 const PALETTE = [
@@ -75,25 +79,37 @@ const AXIS = "hsl(var(--muted-foreground))";
 type ValueDatum = { name: string; value: number };
 type TrendDatum = { month: string; value: number };
 
-type PaymentDetail = {
+type DeptRef = { id: string; name: string };
+
+export type ExpenseTxn = {
   id: string;
-  paidOn: string;
+  kind: "payment" | "expense";
+  date: string;
   amount: number;
-  orderId: string;
-  poId: string | null;
+  label: string;
   vendorName: string | null;
-  departmentName: string | null;
+  poId: string | null;
+  departments: DeptRef[];
   note: string | null;
+};
+
+type PeriodReimbursement = {
+  providerName: string | null;
+  sourceLabel: string | null;
+  amountNum: number;
+  receivedDate: string | null;
 };
 
 export type FinanceSummary = {
   totalFunds: number;
-  totalPaid: number;
+  netExpenses: number;
+  reimbursementsReceived: number;
   netBalance: number;
+  netBalanceAfterReimbursement: number;
   pendingPayments: number;
   expensesByDepartment: ValueDatum[];
   monthlyTrend: TrendDatum[];
-  recentPayments: PaymentDetail[];
+  recent: ExpenseTxn[];
 };
 
 /**
@@ -104,11 +120,10 @@ export type FinanceSummary = {
 export type ActivePeriod = {
   total: number;
   byDepartment: ValueDatum[];
-  payments: PaymentDetail[];
-} & (
-  | { mode: "month"; month: string }
-  | { mode: "range"; from: string; to: string }
-);
+  transactions: ExpenseTxn[];
+  reimbursements: PeriodReimbursement[];
+  reimbursementsTotal: number;
+} & ({ mode: "month"; month: string } | { mode: "range"; from: string; to: string });
 
 export type CashEntryRow = {
   id: string;
@@ -116,6 +131,15 @@ export type CashEntryRow = {
   amount: string;
   kind: string;
   note: string | null;
+};
+
+export type ExpenseRow = {
+  id: string;
+  description: string;
+  expenseDate: string;
+  amountNum: number;
+  note: string | null;
+  departments: DeptRef[];
 };
 
 function ChartTooltip({
@@ -171,16 +195,33 @@ function fmtDate(d: string | null): string {
   }
 }
 
+function DeptChips({ departments }: { departments: DeptRef[] }) {
+  if (!departments.length) {
+    return <span className="text-xs text-muted-foreground">Unassigned</span>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1">
+      {departments.map((d, i) => (
+        <Badge key={d.id + i} variant="secondary" className="font-normal">
+          {d.name}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
 export function FinanceView({
   summary,
   period,
   availableMonths,
   cashEntries,
+  expenses,
 }: {
   summary: FinanceSummary;
   period: ActivePeriod;
   availableMonths: string[];
   cashEntries: CashEntryRow[];
+  expenses: ExpenseRow[];
 }) {
   const router = useRouter();
   const [pending, startTransition] = React.useTransition();
@@ -209,7 +250,6 @@ export function FinanceView({
     }
   }, [period]);
 
-  // The month picker pushes ?month= so the server re-fetches monthlyExpenses.
   const monthOptions = availableMonths.length
     ? availableMonths
     : period.mode === "month"
@@ -235,7 +275,6 @@ export function FinanceView({
 
   function switchToRange() {
     if (period.mode === "range") return;
-    // Seed an initial range from the active month, if any.
     if (period.mode === "month" && period.month) {
       const start = `${period.month}-01`;
       const end = format(
@@ -251,26 +290,23 @@ export function FinanceView({
     }
   }
 
-  // Switching back to month mode just re-navigates to the latest month.
   function switchToMonth() {
     if (period.mode === "month") return;
     const m = availableMonths[0] ?? new Date().toISOString().slice(0, 7);
     onMonthChange(m);
   }
 
-  // When the user clicks "Custom range" we want the range panel visible even
-  // before they apply. Track an intent flag that defaults to the active mode.
   const [rangeIntent, setRangeIntent] = React.useState(isRange);
   React.useEffect(() => {
     setRangeIntent(isRange);
   }, [isRange]);
   const showRangePanel = rangeIntent || isRange;
 
-  function onDelete(id: string) {
+  function onDeleteCash(id: string) {
     startTransition(async () => {
       const res = await deleteCashEntryAction(id);
       if (res.ok) {
-        toast.success("Entry removed.");
+        toast.success("Funds entry removed.");
         router.refresh();
       } else {
         toast.error("Could not remove entry.");
@@ -278,20 +314,33 @@ export function FinanceView({
     });
   }
 
+  function onDeleteExpense(id: string) {
+    startTransition(async () => {
+      const res = await deleteExpenseAction(id);
+      if (res.ok) {
+        toast.success("Expense removed.");
+        router.refresh();
+      } else {
+        toast.error("Could not remove expense.");
+      }
+    });
+  }
+
   // --- period labels / export ---------------------------------------------
   const periodLabel = isRange
-    ? `${fmtDate(period.from)} – ${fmtDate(period.to)}`
+    ? `${fmtDate(period.mode === "range" ? period.from : null)} – ${fmtDate(
+        period.mode === "range" ? period.to : null,
+      )}`
     : period.mode === "month"
       ? fmtMonth(period.month)
       : "";
 
-  const exportFilename = isRange
-    ? `expenses-${period.from}_to_${period.to}`
-    : period.mode === "month"
-      ? `expenses-${period.month}`
-      : "expenses";
-
-  const periodExportRows = period.payments;
+  const exportFilename =
+    period.mode === "range"
+      ? `expenses-${period.from}_to_${period.to}`
+      : period.mode === "month"
+        ? `expenses-${period.month}`
+        : "expenses";
 
   return (
     <div className="space-y-6">
@@ -305,7 +354,7 @@ export function FinanceView({
               Monthly cashflow
             </CardTitle>
             <CardDescription>
-              Actual payments settled, last 12 months
+              Net expenses (payments + recorded), last 12 months
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -350,7 +399,7 @@ export function FinanceView({
                   <Area
                     type="monotone"
                     dataKey="value"
-                    name="Paid"
+                    name="Expenses"
                     stroke="#6366f1"
                     strokeWidth={2}
                     fill="url(#cashflow)"
@@ -360,8 +409,8 @@ export function FinanceView({
             ) : (
               <EmptyState
                 icon={<TrendingUp className="h-6 w-6" />}
-                title="No payments yet"
-                description="Cashflow appears once installments are paid against orders."
+                title="No expenses yet"
+                description="Cashflow appears once payments are made or expenses recorded."
               />
             )}
           </CardContent>
@@ -374,7 +423,7 @@ export function FinanceView({
               <PieIcon className="h-4 w-4 text-muted-foreground" />
               Expenses by department
             </CardTitle>
-            <CardDescription>All-time, by amount paid</CardDescription>
+            <CardDescription>All-time, split across departments</CardDescription>
           </CardHeader>
           <CardContent>
             {hasDept ? (
@@ -410,7 +459,7 @@ export function FinanceView({
               <EmptyState
                 icon={<PieIcon className="h-6 w-6" />}
                 title="No expenses recorded"
-                description="Department spend appears once payments are made."
+                description="Department spend appears once payments or expenses are recorded."
               />
             )}
           </CardContent>
@@ -427,7 +476,8 @@ export function FinanceView({
                 Period analysis
               </CardTitle>
               <CardDescription>
-                {periodLabel} · {formatINR(period.total)} paid
+                {periodLabel} · {formatINR(period.total)} expenses ·{" "}
+                {formatINR(period.reimbursementsTotal)} reimbursed
               </CardDescription>
             </div>
 
@@ -526,49 +576,80 @@ export function FinanceView({
                 <ExportCsvButton
                   filename={exportFilename}
                   columns={[
-                    { key: "paidOn", label: "Date" },
+                    { key: "date", label: "Date" },
+                    {
+                      key: "kind",
+                      label: "Type",
+                      get: (r: ExpenseTxn) =>
+                        r.kind === "payment" ? "Payment" : "Expense",
+                    },
+                    { key: "label", label: "Label" },
                     {
                       key: "vendorName",
                       label: "Vendor",
-                      get: (r: PaymentDetail) => r.vendorName ?? "",
+                      get: (r: ExpenseTxn) => r.vendorName ?? "",
                     },
                     {
                       key: "poId",
                       label: "PO ID",
-                      get: (r: PaymentDetail) => r.poId ?? "",
+                      get: (r: ExpenseTxn) => r.poId ?? "",
                     },
                     {
-                      key: "departmentName",
-                      label: "Department",
-                      get: (r: PaymentDetail) =>
-                        r.departmentName ?? "Unassigned",
+                      key: "departments",
+                      label: "Departments",
+                      get: (r: ExpenseTxn) =>
+                        r.departments.map((d) => d.name).join("; ") ||
+                        "Unassigned",
                     },
                     {
                       key: "amount",
                       label: "Amount",
-                      get: (r: PaymentDetail) => r.amount,
+                      get: (r: ExpenseTxn) => r.amount,
                     },
                   ]}
-                  rows={periodExportRows}
+                  rows={period.transactions}
                 />
               </div>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
+          {/* Period totals */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border bg-card p-4">
+              <div className="text-xs font-medium text-muted-foreground">
+                Expenses in period
+              </div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">
+                {formatINR(period.total)}
+              </div>
+            </div>
+            <div className="rounded-xl border bg-success/5 p-4">
+              <div className="text-xs font-medium text-muted-foreground">
+                Reimbursements received in period
+              </div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-success">
+                {formatINR(period.reimbursementsTotal)}
+              </div>
+            </div>
+          </div>
+
           <p className="text-xs text-muted-foreground">
-            These are <span className="font-medium text-foreground">actual
-            installments paid</span> in this period — not order totals.
+            Expenses are{" "}
+            <span className="font-medium text-foreground">
+              actual order installments paid + recorded expenses
+            </span>{" "}
+            in this period — not order totals.
           </p>
 
-          {period.total === 0 ? (
+          {period.total === 0 && period.reimbursementsTotal === 0 ? (
             <EmptyState
               icon={<Receipt className="h-6 w-6" />}
-              title="No payments in this period"
+              title="Nothing in this period"
               description={
                 isRange
-                  ? "Adjust the date range, or record payments against orders in Procurement."
-                  : "Pick another month, or record payments against orders in Procurement."
+                  ? "Adjust the date range, or record payments / expenses."
+                  : "Pick another month, or record payments / expenses."
               }
             />
           ) : (
@@ -587,14 +668,27 @@ export function FinanceView({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {period.byDepartment.map((d) => (
-                        <TableRow key={d.name}>
-                          <TableCell className="font-medium">{d.name}</TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {formatINR(d.value)}
+                      {period.byDepartment.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={2}
+                            className="text-center text-xs text-muted-foreground"
+                          >
+                            No expenses in period.
                           </TableCell>
                         </TableRow>
-                      ))}
+                      ) : (
+                        period.byDepartment.map((d) => (
+                          <TableRow key={d.name}>
+                            <TableCell className="font-medium">
+                              {d.name}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatINR(d.value)}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
                       <TableRow className="border-t-2 hover:bg-transparent">
                         <TableCell className="font-semibold">Total</TableCell>
                         <TableCell className="text-right font-semibold tabular-nums">
@@ -604,44 +698,102 @@ export function FinanceView({
                     </TableBody>
                   </Table>
                 </div>
+
+                {/* Reimbursements in period */}
+                <h4 className="mb-2 mt-5 text-xs font-medium text-muted-foreground">
+                  Reimbursements ({period.reimbursements.length})
+                </h4>
+                <div className="rounded-xl border">
+                  {period.reimbursements.length === 0 ? (
+                    <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+                      None received in this period.
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {period.reimbursements.map((r, i) => (
+                        <li
+                          key={i}
+                          className="flex items-start justify-between gap-3 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-sm font-medium">
+                              <HandCoins className="h-3.5 w-3.5 shrink-0 text-success" />
+                              <span className="truncate">
+                                {r.providerName ?? "—"}
+                              </span>
+                            </div>
+                            <div className="truncate text-[11px] text-muted-foreground">
+                              {r.sourceLabel ?? "—"} · {fmtDate(r.receivedDate)}
+                            </div>
+                          </div>
+                          <span className="shrink-0 tabular-nums text-sm font-medium text-success">
+                            {formatINR(r.amountNum)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
 
-              {/* Detailed payments */}
+              {/* Detailed transactions */}
               <div className="lg:col-span-2">
                 <h4 className="mb-2 text-xs font-medium text-muted-foreground">
-                  Payments ({period.payments.length})
+                  Transactions ({period.transactions.length})
                 </h4>
                 <div className="rounded-xl border">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Date</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Label</TableHead>
                         <TableHead>Vendor</TableHead>
-                        <TableHead>PO ID</TableHead>
-                        <TableHead>Department</TableHead>
+                        <TableHead>Departments</TableHead>
                         <TableHead className="text-right">Amount</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {period.payments.map((p) => (
-                        <TableRow key={p.id}>
-                          <TableCell className="whitespace-nowrap text-muted-foreground">
-                            {fmtDate(p.paidOn)}
-                          </TableCell>
-                          <TableCell className="font-medium">
-                            {p.vendorName ?? "—"}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">
-                            {p.poId ?? "—"}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {p.departmentName ?? "Unassigned"}
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {formatINR(p.amount)}
+                      {period.transactions.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={6}
+                            className="text-center text-xs text-muted-foreground"
+                          >
+                            No transactions in period.
                           </TableCell>
                         </TableRow>
-                      ))}
+                      ) : (
+                        period.transactions.map((t) => (
+                          <TableRow key={t.id}>
+                            <TableCell className="whitespace-nowrap text-muted-foreground">
+                              {fmtDate(t.date)}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={
+                                  t.kind === "payment" ? "secondary" : "outline"
+                                }
+                                className="font-normal"
+                              >
+                                {t.kind === "payment" ? "Payment" : "Expense"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="max-w-[200px] truncate font-medium">
+                              {t.label}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {t.vendorName ?? "—"}
+                            </TableCell>
+                            <TableCell>
+                              <DeptChips departments={t.departments} />
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatINR(t.amount)}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
                     </TableBody>
                   </Table>
                 </div>
@@ -651,69 +803,138 @@ export function FinanceView({
         </CardContent>
       </Card>
 
-      {/* ---------------------------------------------------------------- (3) funds ledger */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Wallet className="h-4 w-4 text-muted-foreground" />
-            Funds ledger
-          </CardTitle>
-          <CardDescription>
-            Cash made available to the operation
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {cashEntries.length === 0 ? (
-            <EmptyState
-              icon={<Wallet className="h-6 w-6" />}
-              title="No funds recorded"
-              description="Use “Add funds” to record cash available against payments."
-            />
-          ) : (
-            <div className="rounded-xl border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Kind</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                    <TableHead>Note</TableHead>
-                    <TableHead className="w-10" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {cashEntries.map((e) => (
-                    <TableRow key={e.id}>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {fmtDate(e.entryDate)}
-                      </TableCell>
-                      <TableCell className="capitalize">{e.kind}</TableCell>
-                      <TableCell className="text-right tabular-nums font-medium text-success">
-                        {formatINR(Number(e.amount))}
-                      </TableCell>
-                      <TableCell className="max-w-[280px] truncate text-muted-foreground">
-                        {e.note || "—"}
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                          onClick={() => onDelete(e.id)}
-                          disabled={pending}
-                          aria-label="Delete entry"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
+      {/* ---------------------------------------------------------------- (3) ledgers */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Funds ledger */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Wallet className="h-4 w-4 text-muted-foreground" />
+              Funds ledger
+            </CardTitle>
+            <CardDescription>
+              Cash made available to the operation
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {cashEntries.length === 0 ? (
+              <EmptyState
+                icon={<Wallet className="h-6 w-6" />}
+                title="No funds recorded"
+                description="Use “Add funds” to record cash available against expenses."
+              />
+            ) : (
+              <div className="rounded-xl border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Kind</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead>Note</TableHead>
+                      <TableHead className="w-10" />
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                  </TableHeader>
+                  <TableBody>
+                    {cashEntries.map((e) => (
+                      <TableRow key={e.id}>
+                        <TableCell className="whitespace-nowrap text-muted-foreground">
+                          {fmtDate(e.entryDate)}
+                        </TableCell>
+                        <TableCell className="capitalize">{e.kind}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums text-success">
+                          {formatINR(Number(e.amount))}
+                        </TableCell>
+                        <TableCell className="max-w-[200px] truncate text-muted-foreground">
+                          {e.note || "—"}
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                            onClick={() => onDeleteCash(e.id)}
+                            disabled={pending}
+                            aria-label="Delete funds entry"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Expenses ledger */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Receipt className="h-4 w-4 text-muted-foreground" />
+              Recorded expenses
+            </CardTitle>
+            <CardDescription>
+              Direct expenses logged against departments
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {expenses.length === 0 ? (
+              <EmptyState
+                icon={<Receipt className="h-6 w-6" />}
+                title="No expenses recorded"
+                description="Use “Add expense” to log a direct operating expense."
+              />
+            ) : (
+              <div className="rounded-xl border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Description</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Departments</TableHead>
+                      <TableHead className="w-10" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {expenses.map((e) => (
+                      <TableRow key={e.id}>
+                        <TableCell className="max-w-[180px] truncate font-medium">
+                          {e.description}
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {formatINR(e.amountNum)}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-muted-foreground">
+                          {fmtDate(e.expenseDate)}
+                        </TableCell>
+                        <TableCell>
+                          <DeptChips departments={e.departments} />
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                            onClick={() => onDeleteExpense(e.id)}
+                            disabled={pending}
+                            aria-label="Delete expense"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,4 @@
 import "server-only";
-import { workItemStats } from "./work-items";
 import { procurementStats } from "./procurement";
 import { inventoryStats } from "./inventory";
 import { computeInsights } from "./insights";
@@ -12,8 +11,7 @@ export type Insight = {
 };
 
 export async function getDashboardSummary() {
-  const [work, proc, inv, groups] = await Promise.all([
-    workItemStats(),
+  const [proc, inv, groups] = await Promise.all([
     procurementStats(),
     inventoryStats(),
     computeInsights(),
@@ -35,5 +33,5 @@ export async function getDashboardSummary() {
   const order = { high: 0, medium: 1, low: 2 } as const;
   insights.sort((a, b) => order[a.severity] - order[b.severity]);
 
-  return { work, proc, inv, insights };
+  return { proc, inv, insights };
 }

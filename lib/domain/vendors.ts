@@ -6,6 +6,7 @@ import { writeAudit } from "./audit";
 import { listOrders } from "./procurement";
 import { listAttachments } from "./attachments";
 import { daysFromToday } from "@/lib/utils";
+import { csvDate, csvNum, rowGetter } from "@/lib/csv";
 
 export type CreateVendorInput = {
   name: string;
@@ -88,6 +89,46 @@ export async function vendorOutstanding() {
     .filter((v) => v.outstanding > 0)
     .sort((a, b) => b.outstanding - a.outstanding)
     .map((v) => ({ id: v.id, name: v.name, outstanding: v.outstanding, pending: v.pending }));
+}
+
+export const VENDOR_IMPORT_HEADERS = [
+  "Name", "Contact person", "Phone", "Email", "City", "Payment terms", "Lead time days", "Status", "Rating", "Onboarded on", "Certifications", "Notes",
+];
+
+/** Bulk-import vendors from parsed CSV rows. Skips blank names and duplicates. */
+export async function importVendors(rows: Record<string, string>[], actorId?: string | null) {
+  const db = await getDb();
+  const existing = await db.select({ name: vendors.name }).from(vendors);
+  const seen = new Set(existing.map((v) => v.name.toLowerCase()));
+  let created = 0, skipped = 0;
+  const errors: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const g = rowGetter(rows[i]);
+    const name = g("name", "vendor", "vendor name");
+    if (!name) { skipped++; continue; }
+    if (seen.has(name.toLowerCase())) { skipped++; continue; }
+    try {
+      await createVendor({
+        name,
+        contactPerson: g("contact person", "contact", "contactperson") || null,
+        phone: g("phone") || null,
+        email: g("email") || null,
+        city: g("city") || null,
+        defaultPaymentTerms: g("payment terms", "default payment terms") || null,
+        leadTimeDays: csvNum(g("lead time days", "lead time", "leadtime")),
+        notes: g("notes") || null,
+        status: g("status") || undefined,
+        onboardedOn: csvDate(g("onboarded on", "onboarded")),
+        certifications: g("certifications") || null,
+        rating: csvNum(g("rating")),
+      }, actorId);
+      seen.add(name.toLowerCase());
+      created++;
+    } catch (e) {
+      errors.push(`Row ${i + 2}: ${(e as Error).message}`);
+    }
+  }
+  return { created, skipped, errors: errors.slice(0, 25) };
 }
 
 export async function getVendorDetail(id: string) {

@@ -63,6 +63,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ExportCsvButton } from "@/components/shared/export-csv-button";
+import { ImportCsvDialog } from "@/components/shared/import-csv-dialog";
 import {
   PrStatusBadge,
   PoStatusBadge,
@@ -78,6 +79,7 @@ import {
   advanceRequestAction,
   updateOrderStatusAction,
   deleteOrderAction,
+  importOrdersAction,
 } from "@/app/(app)/procurement/actions";
 
 // ---------------------------------------------------------------- types
@@ -737,6 +739,15 @@ function OrdersTab({
           filename="purchase-orders"
           columns={csvColumns}
           rows={visible}
+        />
+
+        <ImportCsvDialog
+          title="Import orders"
+          description="Rows sharing a PO ID become one order with multiple line items (blank PO ID = its own order). Vendors are created if missing."
+          templateHeaders={["PO ID", "Vendor", "Department", "Item", "Qty", "Unit", "Unit cost", "Status", "Order date", "Expected delivery", "Payment terms"]}
+          sampleRow={{ "PO ID": "PO-00100", Vendor: "MAHIS", Department: "Lab", Item: "Ring Binder A4", Qty: "12", Unit: "pcs", "Unit cost": "72", Status: "ordered", "Order date": "2026-06-06" }}
+          action={importOrdersAction}
+          label="Import"
         />
 
         <OrderDialog
