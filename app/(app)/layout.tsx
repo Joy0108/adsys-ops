@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser, listUsers } from "@/lib/auth/session";
+import { getCurrentUser, listUsers, authMode } from "@/lib/auth/session";
 import { canViewResource } from "@/lib/auth/rbac";
 import { NAV_ITEMS } from "@/lib/nav";
 import { Sidebar } from "@/components/shell/sidebar";
@@ -10,10 +10,14 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const mode = authMode();
   const current = await getCurrentUser();
   if (!current) {
-    // DB empty / not seeded
-    redirect("/setup-required");
+    // production: not signed in -> login. dev: DB empty -> seed prompt.
+    redirect(mode === "supabase" ? "/login" : "/setup-required");
+  }
+  if (current.active === false) {
+    redirect("/login?error=disabled");
   }
   const users = await listUsers();
   const items = NAV_ITEMS.filter(
@@ -26,6 +30,7 @@ export default async function AppLayout({
   const u = {
     id: current.id,
     name: current.name,
+    email: current.email,
     role: current.role,
     departmentName: current.departmentName,
   };
@@ -34,7 +39,12 @@ export default async function AppLayout({
     <div className="flex h-screen overflow-hidden">
       <Sidebar items={items} />
       <div className="flex flex-1 flex-col overflow-hidden">
-        <Topbar items={items} current={u} users={users.map((x) => ({ id: x.id, name: x.name, role: x.role, departmentName: x.departmentName }))} />
+        <Topbar
+          items={items}
+          current={u}
+          authMode={mode}
+          users={users.map((x) => ({ id: x.id, name: x.name, role: x.role, departmentName: x.departmentName }))}
+        />
         <main className="flex-1 overflow-y-auto scroll-thin">
           <div className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-8 animate-fade-in">
             {children}

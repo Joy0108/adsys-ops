@@ -13,17 +13,20 @@ import { Logo } from "./logo";
 import { CommandPalette } from "./command-palette";
 import { ThemeToggle } from "./theme-toggle";
 import { UserSwitcher } from "./user-switcher";
+import { UserMenu } from "./user-menu";
 
-type U = { id: string; name: string; role: Role; departmentName: string | null };
+type U = { id: string; name: string; role: Role; departmentName: string | null; email?: string | null };
 
 export function Topbar({
   items,
   current,
   users,
+  authMode = "dev",
 }: {
   items: NavItem[];
   current: U;
   users: U[];
+  authMode?: "dev" | "supabase";
 }) {
   const pathname = usePathname();
   const active = items.find(
@@ -78,7 +81,11 @@ export function Topbar({
 
       <div className="flex items-center gap-1.5">
         <ThemeToggle />
-        <UserSwitcher current={current} users={users} />
+        {authMode === "supabase" ? (
+          <UserMenu current={current} />
+        ) : (
+          <UserSwitcher current={current} users={users} />
+        )}
       </div>
     </header>
   );

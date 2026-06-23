@@ -7,7 +7,14 @@ import {
   updateDepartment,
   deleteDepartment,
 } from "@/lib/domain/departments";
-import { setCanApprove } from "@/lib/domain/users";
+import {
+  setCanApprove,
+  setUserRole,
+  setUserDepartment,
+  setUserActive,
+  addTeammate,
+} from "@/lib/domain/users";
+import { isAllowedEmail } from "@/lib/auth/config";
 import {
   addRecipient,
   removeRecipient,
@@ -138,6 +145,72 @@ export async function setApproverAction(userId: string, canApprove: boolean) {
     return { ok: true as const };
   } catch {
     return { ok: false as const, error: "Could not update approval access." };
+  }
+}
+
+// ------------------------------------------------------------- team management
+const ROLES = ["admin", "manager", "procurement", "inventory", "finance", "member"];
+
+async function requireAdmin() {
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "settings", "edit")) return null;
+  return actor;
+}
+
+export async function setUserRoleAction(userId: string, role: string) {
+  const actor = await requireAdmin();
+  if (!actor) return { ok: false as const, error: "Not allowed." };
+  if (!ROLES.includes(role)) return { ok: false as const, error: "Invalid role." };
+  await setUserRole(userId, role, actor.id);
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
+  return { ok: true as const };
+}
+
+export async function setUserDepartmentAction(userId: string, departmentId: string | null) {
+  const actor = await requireAdmin();
+  if (!actor) return { ok: false as const, error: "Not allowed." };
+  await setUserDepartment(userId, departmentId, actor.id);
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
+  return { ok: true as const };
+}
+
+export async function setUserActiveAction(userId: string, active: boolean) {
+  const actor = await requireAdmin();
+  if (!actor) return { ok: false as const, error: "Not allowed." };
+  await setUserActive(userId, active, actor.id);
+  revalidatePath("/settings");
+  return { ok: true as const };
+}
+
+export async function addTeammateAction(input: {
+  email: string;
+  name?: string | null;
+  role?: string;
+  departmentId?: string | null;
+}) {
+  const actor = await requireAdmin();
+  if (!actor) return { ok: false as const, error: "Not allowed." };
+  const email = (input.email ?? "").trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false as const, error: "Enter a valid email address." };
+  }
+  if (!isAllowedEmail(email)) {
+    return { ok: false as const, error: "That email is outside the allowed sign-in domain." };
+  }
+  if (input.role && !ROLES.includes(input.role)) {
+    return { ok: false as const, error: "Invalid role." };
+  }
+  try {
+    const row = await addTeammate(
+      { email, name: input.name ?? null, role: input.role ?? "member", departmentId: input.departmentId ?? null },
+      actor.id,
+    );
+    revalidatePath("/settings");
+    return { ok: true as const, user: row };
+  } catch {
+    return { ok: false as const, error: "Could not add teammate." };
   }
 }
 

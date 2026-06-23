@@ -29,7 +29,8 @@ import {
 import { ApproverManager } from "@/components/settings/approver-manager";
 import { NotificationRecipients } from "@/components/settings/notification-recipients";
 import { DepartmentsManager } from "@/components/settings/departments-manager";
-import { TeamTable } from "@/components/settings/team-table";
+import { TeamManager } from "@/components/settings/team-manager";
+import { ALLOWED_EMAIL_DOMAIN } from "@/lib/auth/config";
 
 export const metadata = {
   title: "Settings · Adsys Ops",
@@ -74,7 +75,9 @@ export default async function SettingsPage() {
     name: u.name,
     email: u.email,
     role: u.role as Role,
+    departmentId: u.departmentId,
     departmentName: u.departmentName,
+    active: u.active,
   }));
 
   const recipientRows = recipients.map((r) => ({
@@ -204,11 +207,16 @@ export default async function SettingsPage() {
           </div>
           <CardDescription>
             Everyone with access to Adsys Ops and the role that governs what they
-            can do.
+            can do. Set roles and departments here; sign-in is handled by login.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <TeamTable members={members} currentUserId={me.id} />
+          <TeamManager
+            members={members}
+            departments={deptRows}
+            currentUserId={me.id}
+            allowedDomain={ALLOWED_EMAIL_DOMAIN}
+          />
         </CardContent>
       </Card>
 
