@@ -6,6 +6,10 @@ import { updateSession } from "@/lib/supabase/middleware";
 export async function middleware(request: NextRequest) {
   if ((process.env.AUTH_MODE ?? "dev") !== "supabase") return NextResponse.next();
 
+  // Never touch cookies on the OAuth callback — it would clobber the PKCE
+  // verifier and break Google's code exchange. Let the route handler run.
+  if (request.nextUrl.pathname.startsWith("/auth")) return NextResponse.next();
+
   const { response, user, enabled } = await updateSession(request);
   if (!enabled) return response; // supabase mode but not configured yet
 

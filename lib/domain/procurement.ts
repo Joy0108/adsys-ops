@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, desc, eq, ilike, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
@@ -9,8 +10,12 @@ import { createInventoryItem, receiveStock, reverseStock } from "./inventory";
 import { setItemDepartments } from "./item-departments";
 import { csvDate, csvNum, rowGetter } from "@/lib/csv";
 
+// Deduped per request so the dashboard/insights don't re-query the same lists.
+export const listPurchaseRequests = cache(_listPurchaseRequests);
+export const listOrders = cache(_listOrders);
+
 // ---------------------------------------------------------------- requests
-export async function listPurchaseRequests(filters?: { status?: string; q?: string }) {
+async function _listPurchaseRequests(filters?: { status?: string; q?: string }) {
   const db = await getDb();
   const where = [];
   if (filters?.status) where.push(eq(purchaseRequests.status, filters.status as any));
@@ -95,7 +100,7 @@ export type CreateOrderInput = {
   items: OrderLineInput[];
 };
 
-export async function listOrders(filters?: { status?: string; vendorId?: string }) {
+async function _listOrders(filters?: { status?: string; vendorId?: string }) {
   const db = await getDb();
   const where = [];
   if (filters?.status) where.push(eq(purchaseOrders.status, filters.status as any));

@@ -4,7 +4,9 @@
  *
  * Run: npm run db:seed   (run `npm run setup` first to create the schema)
  */
-import "dotenv/config";
+import dotenv from "dotenv";
+dotenv.config({ path: ".env.local" });
+dotenv.config();
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
@@ -29,7 +31,8 @@ async function connect() {
   if (MODE === "cloud") {
     const postgres = (await import("postgres")).default;
     const { drizzle } = await import("drizzle-orm/postgres-js");
-    const client = postgres(process.env.DATABASE_URL!, { max: 1 });
+    const url = process.env.DIRECT_URL ?? process.env.DATABASE_URL!;
+    const client = postgres(url, { max: 1, prepare: false });
     return { db: drizzle(client, { schema }), close: () => client.end() };
   }
   const { PGlite } = await import("@electric-sql/pglite");

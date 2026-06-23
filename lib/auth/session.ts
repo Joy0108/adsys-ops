@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
@@ -50,7 +51,7 @@ async function userRows(): Promise<CurrentUser[]> {
  *   restricted to the allowed email domain).
  * - dev: cookie-selected user (defaults to admin) — lets you test every role.
  */
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+async function _getCurrentUser(): Promise<CurrentUser | null> {
   if (AUTH_MODE === "supabase" && supabaseEnabled()) {
     const supabase = await createSupabaseServer();
     const {
@@ -81,6 +82,10 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     rows[0];
   return picked as CurrentUser;
 }
+
+// Deduped per request — getCurrentUser is called by the middleware-adjacent
+// layout and every page; cache() collapses those into a single DB+auth lookup.
+export const getCurrentUser = cache(_getCurrentUser);
 
 /** All users — used by the dev switcher and assignee/team pickers. */
 export async function listUsers(): Promise<CurrentUser[]> {

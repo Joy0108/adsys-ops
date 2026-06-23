@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, desc, eq, ilike } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { departments, inventoryAlerts, inventoryItems, stockMovements } from "@/lib/db/schema";
@@ -7,7 +8,9 @@ import { csvDate, csvNum, rowGetter } from "@/lib/csv";
 import { writeAudit } from "./audit";
 import { notifyReorder } from "./notifications";
 
-export async function listInventory(filters?: { category?: string; departmentId?: string; q?: string; lowOnly?: boolean }) {
+export const listInventory = cache(_listInventory);
+
+async function _listInventory(filters?: { category?: string; departmentId?: string; q?: string; lowOnly?: boolean }) {
   const db = await getDb();
   const where = [];
   if (filters?.category) where.push(eq(inventoryItems.category, filters.category));
