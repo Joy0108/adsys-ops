@@ -18,20 +18,21 @@ export default async function ProjectsPage({
   const sp = await searchParams;
   const raw = first(sp.depts) ?? "";
 
-  const departments = await listDepartments();
-  const validIds = new Set(departments.map((d) => d.id));
-
-  // Parse + sanitise the comma-separated department ids from the query.
-  const selectedIds = Array.from(
-    new Set(
-      raw
-        .split(",")
-        .map((s) => s.trim())
-        .filter((s) => s && validIds.has(s)),
-    ),
+  // Parse the comma-separated department ids from the query (validated below).
+  const rawSelected = Array.from(
+    new Set(raw.split(",").map((s) => s.trim()).filter(Boolean)),
   );
 
-  const data = await projectDashboard(selectedIds);
+  // The departments list and the dashboard are independent — fetch in parallel
+  // instead of waterfalling. Unknown ids passed to projectDashboard simply
+  // match no rows, so passing the unvalidated set is safe.
+  const [departments, data] = await Promise.all([
+    listDepartments(),
+    projectDashboard(rawSelected),
+  ]);
+
+  const validIds = new Set(departments.map((d) => d.id));
+  const selectedIds = rawSelected.filter((id) => validIds.has(id));
 
   const selectedNames = selectedIds
     .map((id) => departments.find((d) => d.id === id)?.name)

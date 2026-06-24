@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { departments, users } from "@/lib/db/schema";
 import { createSupabaseServer, supabaseEnabled } from "@/lib/supabase/server";
@@ -45,6 +45,29 @@ async function userRows(): Promise<CurrentUser[]> {
   return rows as CurrentUser[];
 }
 
+/** Resolve a single signed-in user by email (case-insensitive) — avoids scanning
+ *  the whole users table on every authenticated page load. */
+async function userByEmail(email: string): Promise<CurrentUser | null> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: users.role,
+      departmentId: users.departmentId,
+      departmentName: departments.name,
+      avatarUrl: users.avatarUrl,
+      canApprove: users.canApprove,
+      active: users.active,
+    })
+    .from(users)
+    .leftJoin(departments, eq(users.departmentId, departments.id))
+    .where(sql`lower(${users.email}) = ${email.toLowerCase()}`)
+    .limit(1);
+  return (rows[0] as CurrentUser) ?? null;
+}
+
 /**
  * Resolve the acting user.
  * - supabase: the signed-in Supabase user (matched to a users row by email,
@@ -60,15 +83,13 @@ async function _getCurrentUser(): Promise<CurrentUser | null> {
     const email = user?.email ?? null;
     if (!email || !isAllowedEmail(email)) return null;
 
-    const rows = await userRows();
-    const match = rows.find((r) => (r.email ?? "").toLowerCase() === email.toLowerCase());
+    const match = await userByEmail(email);
     if (match) return match;
 
     // first login for this email — provision then re-read with the department join
     const meta = user?.user_metadata ?? {};
     await ensureUserForEmail(email, (meta.full_name as string) ?? (meta.name as string) ?? null);
-    const fresh = await userRows();
-    return fresh.find((r) => (r.email ?? "").toLowerCase() === email.toLowerCase()) ?? null;
+    return await userByEmail(email);
   }
 
   // dev mode

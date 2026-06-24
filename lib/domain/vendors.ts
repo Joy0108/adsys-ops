@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { vendors } from "@/lib/db/schema";
@@ -59,7 +60,7 @@ function leadGap(poDate: string | null, deliveredOn: string | null): number | nu
 
 export type VendorWithStats = Awaited<ReturnType<typeof vendorsWithStats>>[number];
 
-export async function vendorsWithStats() {
+async function _vendorsWithStats() {
   const db = await getDb();
   const [all, orders] = await Promise.all([
     db.select().from(vendors).orderBy(asc(vendors.name)),
@@ -83,6 +84,9 @@ export async function vendorsWithStats() {
     };
   });
 }
+// Deduped per request: the Vendors page calls this directly AND via
+// vendorOutstanding(), which previously recomputed the whole vendor+orders graph.
+export const vendorsWithStats = cache(_vendorsWithStats);
 
 export async function vendorOutstanding() {
   return (await vendorsWithStats())

@@ -1,0 +1,23 @@
+CREATE INDEX "attachments_entity_idx" ON "attachments" USING btree ("entity_type","entity_id");--> statement-breakpoint
+CREATE INDEX "audit_log_at_idx" ON "audit_log" USING btree ("at");--> statement-breakpoint
+CREATE INDEX "audit_log_entity_idx" ON "audit_log" USING btree ("entity_type","entity_id");--> statement-breakpoint
+CREATE INDEX "inventory_alerts_item_status_idx" ON "inventory_alerts" USING btree ("inventory_item_id","status");--> statement-breakpoint
+CREATE INDEX "inventory_alerts_status_idx" ON "inventory_alerts" USING btree ("status");--> statement-breakpoint
+CREATE INDEX "inventory_items_department_idx" ON "inventory_items" USING btree ("department_id");--> statement-breakpoint
+CREATE INDEX "inventory_items_category_idx" ON "inventory_items" USING btree ("category");--> statement-breakpoint
+CREATE INDEX "item_departments_entity_idx" ON "item_departments" USING btree ("entity_type","entity_id");--> statement-breakpoint
+CREATE INDEX "item_departments_dept_idx" ON "item_departments" USING btree ("entity_type","department_id");--> statement-breakpoint
+CREATE INDEX "notification_log_sent_idx" ON "notification_log" USING btree ("sent_at");--> statement-breakpoint
+CREATE INDEX "order_items_order_idx" ON "order_items" USING btree ("order_id");--> statement-breakpoint
+CREATE INDEX "order_payments_order_idx" ON "order_payments" USING btree ("order_id");--> statement-breakpoint
+CREATE INDEX "order_payments_paid_on_idx" ON "order_payments" USING btree ("paid_on");--> statement-breakpoint
+CREATE INDEX "purchase_orders_vendor_idx" ON "purchase_orders" USING btree ("vendor_id");--> statement-breakpoint
+CREATE INDEX "purchase_orders_status_idx" ON "purchase_orders" USING btree ("status");--> statement-breakpoint
+CREATE INDEX "purchase_orders_department_idx" ON "purchase_orders" USING btree ("department_id");--> statement-breakpoint
+CREATE INDEX "purchase_requests_status_idx" ON "purchase_requests" USING btree ("status");--> statement-breakpoint
+CREATE INDEX "purchase_requests_department_idx" ON "purchase_requests" USING btree ("department_id");--> statement-breakpoint
+CREATE INDEX "reimbursements_provider_idx" ON "reimbursements" USING btree ("provider_id");--> statement-breakpoint
+CREATE INDEX "stock_movements_item_idx" ON "stock_movements" USING btree ("inventory_item_id");--> statement-breakpoint
+CREATE INDEX "work_item_assignees_work_item_idx" ON "work_item_assignees" USING btree ("work_item_id");--> statement-breakpoint
+CREATE INDEX "work_items_status_idx" ON "work_items" USING btree ("status");--> statement-breakpoint
+CREATE INDEX "work_items_department_idx" ON "work_items" USING btree ("department_id");

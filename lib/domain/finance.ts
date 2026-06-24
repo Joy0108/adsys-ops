@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { cashEntries, departments, orderPayments, purchaseOrders, vendors } from "@/lib/db/schema";
@@ -22,10 +23,12 @@ export async function addFunds(
   return row;
 }
 
-export async function listCashEntries() {
+async function _listCashEntries() {
   const db = await getDb();
   return db.select().from(cashEntries).orderBy(desc(cashEntries.entryDate));
 }
+// Deduped per request: called by the Finance page AND by financeSummary().
+export const listCashEntries = cache(_listCashEntries);
 
 export async function deleteCashEntry(id: string, actorId?: string | null) {
   const db = await getDb();
@@ -46,7 +49,7 @@ export type ExpenseTxn = {
   note: string | null;
 };
 
-async function unifiedExpenses(): Promise<ExpenseTxn[]> {
+async function _unifiedExpenses(): Promise<ExpenseTxn[]> {
   const db = await getDb();
   const pays = await db
     .select({
@@ -78,6 +81,9 @@ async function unifiedExpenses(): Promise<ExpenseTxn[]> {
 
   return [...payTxns, ...expTxns].sort((a, b) => b.date.localeCompare(a.date));
 }
+// Deduped per request: the Finance page triggers this ~3x (summary + months +
+// period view); cache() collapses them into one execution per render.
+const unifiedExpenses = cache(_unifiedExpenses);
 
 /** Split each transaction equally across its departments (preserves the total). */
 function allocateByDepartment(txns: ExpenseTxn[]) {

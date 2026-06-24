@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { attachments } from "@/lib/db/schema";
 import { writeAudit } from "./audit";
@@ -48,12 +48,15 @@ export async function listAttachments(entityType: string, entityId: string) {
 export async function attachmentCounts(entityType: string, entityIds: string[]) {
   if (entityIds.length === 0) return new Map<string, number>();
   const db = await getDb();
+  // Count server-side, scoped to the requested ids (previously this scanned
+  // every attachment of the type and ignored entityIds entirely).
   const rows = await db
-    .select({ entityId: attachments.entityId })
+    .select({ entityId: attachments.entityId, c: count() })
     .from(attachments)
-    .where(eq(attachments.entityType, entityType));
+    .where(and(eq(attachments.entityType, entityType), inArray(attachments.entityId, entityIds)))
+    .groupBy(attachments.entityId);
   const m = new Map<string, number>();
-  for (const r of rows) m.set(r.entityId, (m.get(r.entityId) ?? 0) + 1);
+  for (const r of rows) m.set(r.entityId, Number(r.c));
   return m;
 }
 

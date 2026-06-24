@@ -163,19 +163,22 @@ export async function createOrder(input: CreateOrderInput, actorId?: string | nu
   }).returning();
   if (deptIds.length) await setItemDepartments("order", order.id, deptIds);
 
-  for (const it of input.items) {
-    await db.insert(orderItems).values({
-      orderId: order.id,
-      inventoryItemId: it.inventoryItemId ?? undefined,
-      itemName: it.itemName,
-      qty: it.qty ?? 1,
-      unit: it.unit ?? undefined,
-      unitCost: it.unitCost != null ? String(it.unitCost) : undefined,
-      newCategory: it.newCategory ?? undefined,
-      newLocation: it.newLocation ?? undefined,
-      newSku: it.newSku ?? undefined,
-      createdInventory: false,
-    });
+  // One bulk insert instead of one DB round-trip per line item.
+  if (input.items.length) {
+    await db.insert(orderItems).values(
+      input.items.map((it) => ({
+        orderId: order.id,
+        inventoryItemId: it.inventoryItemId ?? undefined,
+        itemName: it.itemName,
+        qty: it.qty ?? 1,
+        unit: it.unit ?? undefined,
+        unitCost: it.unitCost != null ? String(it.unitCost) : undefined,
+        newCategory: it.newCategory ?? undefined,
+        newLocation: it.newLocation ?? undefined,
+        newSku: it.newSku ?? undefined,
+        createdInventory: false,
+      })),
+    );
   }
   await writeAudit({ actorId, action: "create", entityType: "purchase_order", entityId: order.id, after: order });
   return order;
@@ -304,14 +307,16 @@ export async function updateOrder(orderId: string, input: Partial<CreateOrderInp
   // replace line items only when the order hasn't been applied to inventory
   if (input.items && !before.appliedToInventory) {
     await db.delete(orderItems).where(eq(orderItems.orderId, orderId));
-    for (const it of input.items) {
-      await db.insert(orderItems).values({
-        orderId, inventoryItemId: it.inventoryItemId ?? undefined, itemName: it.itemName,
-        qty: it.qty ?? 1, unit: it.unit ?? undefined,
-        unitCost: it.unitCost != null ? String(it.unitCost) : undefined,
-        newCategory: it.newCategory ?? undefined, newLocation: it.newLocation ?? undefined,
-        newSku: it.newSku ?? undefined, createdInventory: false,
-      });
+    if (input.items.length) {
+      await db.insert(orderItems).values(
+        input.items.map((it) => ({
+          orderId, inventoryItemId: it.inventoryItemId ?? undefined, itemName: it.itemName,
+          qty: it.qty ?? 1, unit: it.unit ?? undefined,
+          unitCost: it.unitCost != null ? String(it.unitCost) : undefined,
+          newCategory: it.newCategory ?? undefined, newLocation: it.newLocation ?? undefined,
+          newSku: it.newSku ?? undefined, createdInventory: false,
+        })),
+      );
     }
   }
 
@@ -448,18 +453,21 @@ export async function importOrders(rows: Record<string, string>[], actorId?: str
         createdBy: actorId ?? undefined,
       }).returning();
       if (deptId) await setItemDepartments("order", order.id, [deptId]);
-      for (const g of itemRows) {
-        const cost = csvNum(g("unit cost", "unitcost", "cost", "price"));
-        await db.insert(orderItems).values({
-          orderId: order.id,
-          itemName: g("item", "item name", "product"),
-          qty: csvNum(g("qty", "quantity")) ?? 1,
-          unit: g("unit") || undefined,
-          unitCost: cost != null ? String(cost) : undefined,
-          createdInventory: false,
-        });
-        lines++;
-      }
+      // Bulk-insert this order's line items (itemRows is non-empty here).
+      await db.insert(orderItems).values(
+        itemRows.map((g) => {
+          const cost = csvNum(g("unit cost", "unitcost", "cost", "price"));
+          return {
+            orderId: order.id,
+            itemName: g("item", "item name", "product"),
+            qty: csvNum(g("qty", "quantity")) ?? 1,
+            unit: g("unit") || undefined,
+            unitCost: cost != null ? String(cost) : undefined,
+            createdInventory: false,
+          };
+        }),
+      );
+      lines += itemRows.length;
       created++;
     } catch (e) {
       errors.push(`Order ${gi}: ${(e as Error).message}`);

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { expenses } from "@/lib/db/schema";
@@ -13,12 +14,15 @@ export type CreateExpenseInput = {
   departmentIds?: string[];
 };
 
-export async function listExpenses() {
+async function _listExpenses() {
   const db = await getDb();
   const rows = await db.select().from(expenses).orderBy(desc(expenses.expenseDate));
   const depts = await getItemDepartments("expense", rows.map((r) => r.id));
   return rows.map((r) => ({ ...r, amountNum: Number(r.amount), departments: depts.get(r.id) ?? [] }));
 }
+// Deduped per request: the Finance page calls this directly and again inside
+// each unifiedExpenses() run.
+export const listExpenses = cache(_listExpenses);
 
 export async function createExpense(input: CreateExpenseInput, actorId?: string | null) {
   const db = await getDb();

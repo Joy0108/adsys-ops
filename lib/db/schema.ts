@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   date,
+  index,
   integer,
   jsonb,
   numeric,
@@ -119,7 +120,10 @@ export const workItems = pgTable("work_items", {
   createdBy: uuid("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  index("work_items_status_idx").on(t.status),
+  index("work_items_department_idx").on(t.departmentId),
+]);
 
 export const workItemAssignees = pgTable("work_item_assignees", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -130,7 +134,7 @@ export const workItemAssignees = pgTable("work_item_assignees", {
     .references(() => users.id)
     .notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("work_item_assignees_work_item_idx").on(t.workItemId)]);
 
 // ============================================================================
 // Procurement — Zoho-aligned (Procurement_Adsys.xlsx)
@@ -179,7 +183,10 @@ export const purchaseRequests = pgTable("purchase_requests", {
   source: sourceEnum("source").default("manual").notNull(),
   sourceRef: text("source_ref"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  index("purchase_requests_status_idx").on(t.status),
+  index("purchase_requests_department_idx").on(t.departmentId),
+]);
 
 // purchase_orders = the ORDER HEADER (one vendor, many line items).
 export const purchaseOrders = pgTable("purchase_orders", {
@@ -204,7 +211,11 @@ export const purchaseOrders = pgTable("purchase_orders", {
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   createdBy: uuid("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  index("purchase_orders_vendor_idx").on(t.vendorId),
+  index("purchase_orders_status_idx").on(t.status),
+  index("purchase_orders_department_idx").on(t.departmentId),
+]);
 
 // order line items — each is either an existing inventory item or a new one.
 export const orderItems = pgTable("order_items", {
@@ -223,7 +234,7 @@ export const orderItems = pgTable("order_items", {
   newSku: text("new_sku"),
   createdInventory: boolean("created_inventory").default(false).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("order_items_order_idx").on(t.orderId)]);
 
 // dated installment payments against an order (sum = amount paid so far)
 export const orderPayments = pgTable("order_payments", {
@@ -236,7 +247,10 @@ export const orderPayments = pgTable("order_payments", {
   note: text("note"),
   createdById: uuid("created_by_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  index("order_payments_order_idx").on(t.orderId),
+  index("order_payments_paid_on_idx").on(t.paidOn),
+]);
 
 // ============================================================================
 // Inventory — rack based (Combined_Inventory_Abhishek.xlsx)
@@ -255,7 +269,10 @@ export const inventoryItems = pgTable("inventory_items", {
   reorderLevel: real("reorder_level"),
   expiryDate: date("expiry_date"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  index("inventory_items_department_idx").on(t.departmentId),
+  index("inventory_items_category_idx").on(t.category),
+]);
 
 export const stockMovements = pgTable("stock_movements", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -270,7 +287,7 @@ export const stockMovements = pgTable("stock_movements", {
   notes: text("notes"),
   source: sourceEnum("source").default("manual").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("stock_movements_item_idx").on(t.inventoryItemId)]);
 
 export const inventoryAlerts = pgTable("inventory_alerts", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -281,7 +298,10 @@ export const inventoryAlerts = pgTable("inventory_alerts", {
   message: text("message").notNull(),
   status: alertStatusEnum("status").default("open").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  index("inventory_alerts_item_status_idx").on(t.inventoryItemId, t.status),
+  index("inventory_alerts_status_idx").on(t.status),
+]);
 
 // ============================================================================
 // Attachments (quotes, POs, supporting docs) — stored as data URLs for a
@@ -297,7 +317,7 @@ export const attachments = pgTable("attachments", {
   dataUrl: text("data_url").notNull(),
   uploadedById: uuid("uploaded_by_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("attachments_entity_idx").on(t.entityType, t.entityId)]);
 
 // ============================================================================
 // Cash / funds — for the financial dashboard. Net balance = sum(cash_entries)
@@ -331,7 +351,10 @@ export const itemDepartments = pgTable("item_departments", {
   entityType: text("entity_type").notNull(),
   entityId: uuid("entity_id").notNull(),
   departmentId: uuid("department_id").references(() => departments.id).notNull(),
-});
+}, (t) => [
+  index("item_departments_entity_idx").on(t.entityType, t.entityId),
+  index("item_departments_dept_idx").on(t.entityType, t.departmentId),
+]);
 
 // grants — lumpsum funding. Only affects the finance net balance when reflected
 // (which creates a linked cash entry). Otherwise it lives in the Grants tab only.
@@ -368,7 +391,7 @@ export const reimbursements = pgTable("reimbursements", {
   note: text("note"),
   createdById: uuid("created_by_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("reimbursements_provider_idx").on(t.providerId)]);
 
 // ============================================================================
 // Email notifications
@@ -392,7 +415,7 @@ export const notificationLog = pgTable("notification_log", {
   recipients: text("recipients"),
   delivered: boolean("delivered").default(false).notNull(),
   sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("notification_log_sent_idx").on(t.sentAt)]);
 
 // ============================================================================
 // Audit
@@ -407,7 +430,10 @@ export const auditLog = pgTable("audit_log", {
   before: jsonb("before"),
   after: jsonb("after"),
   at: timestamp("at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  index("audit_log_at_idx").on(t.at),
+  index("audit_log_entity_idx").on(t.entityType, t.entityId),
+]);
 
 // ============================================================================
 // Relations

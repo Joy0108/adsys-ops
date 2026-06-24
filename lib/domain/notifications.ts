@@ -110,12 +110,13 @@ async function dispatch(candidates: Candidate[]) {
   const subject = `Adsys Ops: ${fresh.length} item(s) need attention`;
   const res = await sendMail(recipients, subject, html);
 
-  for (const c of fresh) {
-    await db.insert(notificationLog).values({
+  // One bulk insert instead of one round-trip per logged notification.
+  await db.insert(notificationLog).values(
+    fresh.map((c) => ({
       type: c.type, entityId: c.id, dedupeKey: c.key, subject,
       recipients: recipients.join(", "), delivered: res.sent,
-    });
-  }
+    })),
+  );
   return { checked: candidates.length, fresh: fresh.length, delivered: res.sent, recipients: recipients.length };
 }
 

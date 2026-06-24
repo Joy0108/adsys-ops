@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
@@ -7,10 +8,12 @@ import {
 import { writeAudit } from "./audit";
 
 // ---------------------------------------------------------------- providers
-export async function listProviders() {
+async function _listProviders() {
   const db = await getDb();
   return db.select().from(reimbursementProviders).orderBy(reimbursementProviders.name);
 }
+// Deduped per request: Grants page + reimbursementStats() both call this.
+export const listProviders = cache(_listProviders);
 
 export async function addProvider(name: string, notes?: string | null, actorId?: string | null) {
   const db = await getDb();
@@ -26,7 +29,7 @@ export async function removeProvider(id: string, actorId?: string | null) {
 }
 
 // ---------------------------------------------------------------- reimbursements
-export async function listReimbursements() {
+async function _listReimbursements() {
   const db = await getDb();
   const rows = await db
     .select({
@@ -40,6 +43,8 @@ export async function listReimbursements() {
     .orderBy(desc(reimbursements.receivedDate));
   return rows.map((r) => ({ ...r, amountNum: Number(r.amount) }));
 }
+// Deduped per request: Finance + Grants pages call this several times each.
+export const listReimbursements = cache(_listReimbursements);
 
 export type CreateReimbursementInput = {
   providerId: string;

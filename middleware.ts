@@ -26,6 +26,7 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // run on app routes; skip Next internals, static files and the attachments API
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/attachments|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // run on app routes; skip Next internals, static files and ALL API routes
+  // (route handlers self-authorize — they don't need the page-redirect gate).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

@@ -52,7 +52,7 @@ export async function listInventoryOptions() {
     .orderBy(inventoryItems.name);
 }
 
-export async function listAlerts(openOnly = true) {
+async function _listAlerts(openOnly = true) {
   const db = await getDb();
   return db
     .select({
@@ -66,6 +66,8 @@ export async function listAlerts(openOnly = true) {
     .where(openOnly ? eq(inventoryAlerts.status, "open") : undefined)
     .orderBy(desc(inventoryAlerts.createdAt));
 }
+// Deduped per request: Inventory page + inventoryStats() both call listAlerts(true).
+export const listAlerts = cache(_listAlerts);
 
 export type CreateInventoryInput = {
   name: string;

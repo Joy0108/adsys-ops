@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { count, desc, eq, gte } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { auditLog, users } from "@/lib/db/schema";
 
@@ -73,7 +73,11 @@ export async function listActivity(limit = 100): Promise<ActivityRow[]> {
 
 export async function activityStats() {
   const db = await getDb();
-  const rows = await db.select({ at: auditLog.at }).from(auditLog);
-  const dayAgo = Date.now() - 86_400_000;
-  return { total: rows.length, last24h: rows.filter((r) => new Date(r.at).getTime() > dayAgo).length };
+  const dayAgo = new Date(Date.now() - 86_400_000);
+  // Count in SQL instead of loading the whole (ever-growing) audit log into JS.
+  const [totalRes, recentRes] = await Promise.all([
+    db.select({ c: count() }).from(auditLog),
+    db.select({ c: count() }).from(auditLog).where(gte(auditLog.at, dayAgo)),
+  ]);
+  return { total: Number(totalRes[0]?.c ?? 0), last24h: Number(recentRes[0]?.c ?? 0) };
 }

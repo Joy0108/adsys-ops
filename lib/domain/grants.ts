@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { cashEntries, grants } from "@/lib/db/schema";
@@ -13,11 +14,13 @@ export type CreateGrantInput = {
   note?: string | null;
 };
 
-export async function listGrants() {
+async function _listGrants() {
   const db = await getDb();
   const rows = await db.select().from(grants).orderBy(desc(grants.createdAt));
   return rows.map((r) => ({ ...r, valueNum: Number(r.value) }));
 }
+// Deduped per request: Grants page + grantStats() both call this.
+export const listGrants = cache(_listGrants);
 
 /** Add a grant. If reflectInBalance, also create a linked cash entry so it adds
  *  to the finance net balance (otherwise it lives only in the Grants tab). */
