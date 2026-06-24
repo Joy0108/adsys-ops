@@ -39,7 +39,14 @@ async function createDb(): Promise<DrizzleDb> {
       );
     }
     const postgres = (await import("postgres")).default;
-    const client = postgres(url, { prepare: false, max: 5 });
+    // prepare:false for the pgbouncer transaction pooler; a slightly larger pool
+    // + timeouts keep concurrent page renders from queueing on a remote DB.
+    const client = postgres(url, {
+      prepare: false,
+      max: 10,
+      idle_timeout: 20,
+      connect_timeout: 15,
+    });
     return drizzlePg(client, { schema });
   }
 
