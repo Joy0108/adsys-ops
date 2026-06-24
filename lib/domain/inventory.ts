@@ -1,8 +1,8 @@
 import "server-only";
 import { cache } from "react";
-import { and, desc, eq, ilike } from "drizzle-orm";
+import { and, desc, eq, gt, ilike } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { departments, inventoryAlerts, inventoryItems, stockMovements } from "@/lib/db/schema";
+import { departments, inventoryAlerts, inventoryItems, stockMovements, users } from "@/lib/db/schema";
 import { expiryTier } from "@/lib/utils";
 import { csvDate, csvNum, rowGetter } from "@/lib/csv";
 import { writeAudit } from "./audit";
@@ -68,6 +68,62 @@ async function _listAlerts(openOnly = true) {
 }
 // Deduped per request: Inventory page + inventoryStats() both call listAlerts(true).
 export const listAlerts = cache(_listAlerts);
+
+export type Withdrawal = {
+  id: string;
+  movedAt: string | null;
+  createdAt: Date;
+  qtyTaken: number;
+  remaining: number | null;
+  notes: string | null;
+  itemId: string | null;
+  itemName: string | null;
+  sku: string | null;
+  unit: string | null;
+  category: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
+  takenById: string | null;
+  takenByName: string | null;
+};
+
+/**
+ * The stock-withdrawal log: who took what, how much, when, and from which
+ * department. ONE indexed join query (stock_movements → item → department →
+ * user), newest first. qty_taken > 0 = stock leaving (a withdrawal); receipts
+ * from deliveries are stored negative and excluded. Filtering happens client-side
+ * on this single fetch, so adding it costs no extra round-trip and latency stays flat.
+ */
+async function _listWithdrawals(limit = 1000): Promise<Withdrawal[]> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      id: stockMovements.id,
+      movedAt: stockMovements.movedAt,
+      createdAt: stockMovements.createdAt,
+      qtyTaken: stockMovements.qtyTaken,
+      remaining: stockMovements.remaining,
+      notes: stockMovements.notes,
+      itemId: inventoryItems.id,
+      itemName: inventoryItems.name,
+      sku: inventoryItems.sku,
+      unit: inventoryItems.unit,
+      category: inventoryItems.category,
+      departmentId: inventoryItems.departmentId,
+      departmentName: departments.name,
+      takenById: stockMovements.takenById,
+      takenByName: users.name,
+    })
+    .from(stockMovements)
+    .leftJoin(inventoryItems, eq(stockMovements.inventoryItemId, inventoryItems.id))
+    .leftJoin(departments, eq(inventoryItems.departmentId, departments.id))
+    .leftJoin(users, eq(stockMovements.takenById, users.id))
+    .where(gt(stockMovements.qtyTaken, 0))
+    .orderBy(desc(stockMovements.movedAt), desc(stockMovements.createdAt))
+    .limit(limit);
+  return rows as Withdrawal[];
+}
+export const listWithdrawals = cache(_listWithdrawals);
 
 export type CreateInventoryInput = {
   name: string;

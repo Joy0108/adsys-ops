@@ -1,0 +1,1 @@
+CREATE INDEX "stock_movements_moved_at_idx" ON "stock_movements" USING btree ("moved_at");

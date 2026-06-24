@@ -15,6 +15,13 @@
       "when": 1782306912378,
       "tag": "0001_closed_dexter_bennett",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1782328598444,
+      "tag": "0002_parallel_supernaut",
+      "breakpoints": true
     }
   ]
 }

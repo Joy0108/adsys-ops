@@ -287,7 +287,10 @@ export const stockMovements = pgTable("stock_movements", {
   notes: text("notes"),
   source: sourceEnum("source").default("manual").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-}, (t) => [index("stock_movements_item_idx").on(t.inventoryItemId)]);
+}, (t) => [
+  index("stock_movements_item_idx").on(t.inventoryItemId),
+  index("stock_movements_moved_at_idx").on(t.movedAt),
+]);
 
 export const inventoryAlerts = pgTable("inventory_alerts", {
   id: uuid("id").defaultRandom().primaryKey(),

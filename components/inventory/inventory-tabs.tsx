@@ -47,6 +47,7 @@ import {
   type DepartmentOption,
 } from "@/components/inventory/item-dialog";
 import { resolveAlertAction } from "@/app/(app)/inventory/actions";
+import { WithdrawalLog, type WithdrawalRow } from "@/components/inventory/withdrawal-log";
 
 type ExpiryTier = "red" | "amber" | "green" | "none";
 
@@ -146,6 +147,7 @@ function toDialogItem(i: InventoryItemRow): ItemDialogItem {
 export function InventoryTabs({
   items,
   alerts,
+  withdrawals,
   categories,
   departments,
   defaultTab = "items",
@@ -154,9 +156,10 @@ export function InventoryTabs({
 }: {
   items: InventoryItemRow[];
   alerts: AlertRow[];
+  withdrawals: WithdrawalRow[];
   categories: string[];
   departments: DepartmentOption[];
-  defaultTab?: "items" | "alerts";
+  defaultTab?: "items" | "alerts" | "withdrawals";
   defaultCategory?: string | null;
   defaultDepartment?: string | null;
 }) {
@@ -253,6 +256,7 @@ export function InventoryTabs({
             </span>
           )}
         </TabsTrigger>
+        <TabsTrigger value="withdrawals">Withdrawals</TabsTrigger>
       </TabsList>
 
       {/* ITEMS */}
@@ -453,6 +457,11 @@ export function InventoryTabs({
             ))}
           </div>
         )}
+      </TabsContent>
+
+      {/* WITHDRAWALS */}
+      <TabsContent value="withdrawals">
+        <WithdrawalLog withdrawals={withdrawals} departments={departments} />
       </TabsContent>
     </Tabs>
   );

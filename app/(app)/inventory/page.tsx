@@ -4,6 +4,7 @@ import {
   listAlerts,
   inventoryStats,
   listInventoryOptions,
+  listWithdrawals,
 } from "@/lib/domain/inventory";
 import { listDepartments } from "@/lib/domain/lookups";
 import { PageHeader } from "@/components/shell/page-header";
@@ -32,7 +33,13 @@ export default async function InventoryPage({
   const pick = (v: string | string[] | undefined) =>
     Array.isArray(v) ? v[0] : v;
 
-  const tab = pick(sp.tab) === "alerts" ? "alerts" : "items";
+  const tabParam = pick(sp.tab);
+  const tab =
+    tabParam === "alerts"
+      ? "alerts"
+      : tabParam === "withdrawals"
+        ? "withdrawals"
+        : "items";
   const category = pick(sp.category);
   const department = pick(sp.department);
   const q = pick(sp.q);
@@ -40,7 +47,7 @@ export default async function InventoryPage({
   const autoOpenWithdrawal = newParam === "withdrawal";
   const autoOpenItem = newParam === "item";
 
-  const [items, categories, departments, alerts, inv, options] =
+  const [items, categories, departments, alerts, inv, options, withdrawals] =
     await Promise.all([
       listInventory({
         category: category || undefined,
@@ -52,6 +59,7 @@ export default async function InventoryPage({
       listAlerts(true),
       inventoryStats(),
       listInventoryOptions(),
+      listWithdrawals(),
     ]);
 
   const departmentOptions = departments.map((d) => ({
@@ -126,6 +134,7 @@ export default async function InventoryPage({
       <InventoryTabs
         items={items}
         alerts={alerts}
+        withdrawals={withdrawals}
         categories={categories}
         departments={departmentOptions}
         defaultTab={tab}
